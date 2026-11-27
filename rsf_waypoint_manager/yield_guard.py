@@ -37,7 +37,7 @@ class YieldGuard(Node):
     def __init__(self):
         super().__init__('yield_guard')
         self.declare_parameter('waypoints_file', '')
-        self.declare_parameter('odom_frame', 'rsf_odom')
+        self.declare_parameter('odom_frame', 'odom')
         self.declare_parameter('target_hold', 10.0)
         self.declare_parameter('follow_half_width', 0.6)
         self.declare_parameter('follow_min_speed', 0.15)
