@@ -200,6 +200,11 @@ class Tracker:
         return list(self.tracks)
 
 
+def travel_window_for(min_travel, min_speed, margin=1.0):
+    """min_speed[m/s] の物体が min_travel[m] 近づくまでの時間に margin[s] を足した, 近づいた距離を測る履歴の長さ"""
+    return min_travel / max(min_speed, 1e-3) + margin
+
+
 def tracks_in_frame(tracks, tx, ty, yaw):
     """track を剛体変換 (平行移動 tx, ty, 回転 yaw) した別座標系での複製を返す"""
     c, s = math.cos(yaw), math.sin(yaw)
@@ -215,6 +220,7 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
     """lane 上で前方 min_ahead〜ahead[m], 横 half_width 以内をこちらへ向かう最も近い track
 
     min_travel: レーンに沿って近づいた距離の下限. origin (travel_window 秒前の位置) があればそこからの変位,
+    (min_speed の物体も検出するには travel_window_for(min_travel, min_speed) 以上の履歴が要る)
     無ければ速度 x 履歴の長さ. 横切る物体や静止物の重心のぶれはレーン方向の変位が小さいので外れる
     """
     best = None

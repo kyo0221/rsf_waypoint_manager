@@ -875,3 +875,23 @@ def test_tracks_in_frame_moves_travel_origin():
     tr = Track(1, 1.0, 0.0, origin=(3.0, 0.0))
     out = tracks_in_frame([tr], 10.0, 5.0, math.pi / 2)
     assert out[0].origin == pytest.approx((10.0, 8.0))
+
+
+def test_oncoming_at_min_speed_is_detected_once_it_travels_one_and_half_metres():
+    # 0.3 m/s の対向も検出する: 近づいた距離の履歴は oncoming_min_travel / min_speed より長く持つ
+    from rsf_waypoint_manager.yield_logic import travel_window_for
+    window = travel_window_for(1.5, 0.3)
+    assert window > 5.0
+    kw = dict(half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3, min_ahead=2.5, min_travel=1.5)
+    path = [9.0 - 0.32 * 0.1 * k for k in range(56)]
+    tracks = track_series(path[:41], window=2.0, min_span=1.0, travel_window=window)  # 4 s で 1.28 m
+    assert find_oncoming(straight_lane(), 0.0, tracks, **kw) is None
+    tracks = track_series(path, window=2.0, min_span=1.0, travel_window=window)  # 5.5 s で 1.76 m
+    assert find_oncoming(straight_lane(), 0.0, tracks, **kw) is not None
+
+
+def test_static_drift_does_not_accumulate_travel_over_long_window():
+    drift = [8.0 - min(0.4, 0.04 * k) for k in range(121)]
+    tracks = track_series(drift, window=2.0, min_span=1.0, travel_window=6.0)
+    assert find_oncoming(straight_lane(), 0.0, tracks, half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3,
+                         min_ahead=2.5, min_travel=1.5) is None

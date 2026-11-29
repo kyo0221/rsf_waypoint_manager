@@ -25,7 +25,7 @@ from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
-    tracks_in_frame, YieldStateMachine, zones_file_for)
+    tracks_in_frame, travel_window_for, YieldStateMachine, zones_file_for)
 
 
 def yaw_of(q):
@@ -56,10 +56,10 @@ class YieldGuard(Node):
         self.declare_parameter('min_ahead', 2.5)
         self.declare_parameter('min_speed', 0.3)
         self.declare_parameter('min_travel', 0.6)  # すれ違いの減速判定 (passing_oncoming) 用
-        # 対向の待避判定: 前方 oncoming_max_ahead[m] 以内で, 最大 5 秒前の位置からレーンに沿って oncoming_min_travel[m] 以上近づいた物体
+        # 対向の待避判定: 前方 oncoming_max_ahead[m] 以内で, 最大 travel_window_for() 秒前の位置からレーンに沿って oncoming_min_travel[m] 以上近づいた物体
         # (追跡は ahead[m] から始めるので, 範囲に入った時点で履歴がたまっている)
         self.declare_parameter('oncoming_max_ahead', 10.0)
-        self.declare_parameter('oncoming_min_travel', 3.0)
+        self.declare_parameter('oncoming_min_travel', 1.5)
         self.declare_parameter('min_hits', 3)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
@@ -98,7 +98,10 @@ class YieldGuard(Node):
             self.stops = [bool(w.get('stop', False)) for w in waypoints]
             self.profiles = [w.get('profile') for w in waypoints]
         self.tracker = Tracker(window=2.0, min_span=1.0, cone_max_span=self.get_parameter('cone_max_span').value,
-                               cone_max_width=self.get_parameter('cone_max_width').value)
+                               cone_max_width=self.get_parameter('cone_max_width').value,
+                               # min_speed (0.3 m/s) の対向も oncoming_min_travel (1.5m) 近づくまで履歴を持つ (6 秒)
+                               travel_window=travel_window_for(self.get_parameter('oncoming_min_travel').value,
+                                                               self.get_parameter('min_speed').value))
         self.machine = YieldStateMachine(
             self.get_parameter('clear_time').value, self.get_parameter('max_wait').value,
             self.get_parameter('cooldown').value, confirm_time=self.get_parameter('confirm_time').value)
