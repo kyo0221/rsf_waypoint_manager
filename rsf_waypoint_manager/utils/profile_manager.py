@@ -28,6 +28,13 @@ def near_stop(waypoints, index, within):
     return False
 
 
+def speed_limit_for(profile_limit, override, approach, passing, crossing):
+    """速度上限 (0 は上限なし). 横断中は停止点の手前の減速だけ残し, プロファイル・追従・待機列・すれ違いでは減速しない"""
+    candidates = (approach,) if crossing else (profile_limit, override, approach, PASSING_SPEED if passing else 0.0)
+    limits = [v for v in candidates if v > 0.0]
+    return min(limits) if limits else 0.0
+
+
 DEFERRED_REMOTES = ('/controller_server',)
 
 
@@ -100,6 +107,7 @@ class ProfileManager:
         self.current = None
         self.override = 0.0
         self.approach = 0.0
+        self.crossing = False
         node.create_subscription(Float32, '~/speed_override', self.on_override, 10)
         self.oncoming = False
         node.create_subscription(Bool, '/yield_guard/oncoming_ahead', self.on_oncoming, 10)
@@ -119,9 +127,8 @@ class ProfileManager:
     def publish_speed(self):
         if self.current is None:
             return
-        passing = PASSING_SPEED if self.passing else 0.0  # 向かってくる物体とすれ違う間は減速
-        limits = [v for v in (self.profiles[self.current]['speed_limit'], self.override, self.approach, passing) if v > 0.0]
-        limit = min(limits) if limits else 0.0
+        limit = speed_limit_for(self.profiles[self.current]['speed_limit'], self.override, self.approach,
+                                self.passing, self.crossing)
         msg = SpeedLimit()
         msg.header.stamp = self.node.get_clock().now().to_msg()
         msg.percentage = False

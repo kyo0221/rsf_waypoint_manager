@@ -13,6 +13,7 @@ from tf2_ros import Buffer, TransformListener
 from rsf_waypoint_manager.utils.profile_manager import ProfileManager
 from rsf_waypoint_manager.utils.recovery_log import RecoveryLog
 from rsf_waypoint_manager.utils.waypoint_data import to_pose_stamped
+from rsf_waypoint_manager.yield_logic import load_zones, update_crossing, zones_file_for
 
 PLANNER = '/planner_server'
 GOAL_TOLERANCE_PARAMETER = 'GridBased.tolerance'
@@ -54,6 +55,10 @@ class WaypointSystem:
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, node)
         self.profiles = ProfileManager(node, waypoints, profiles_file)
+        zones_path = zones_file_for(node.get_parameter('waypoints_file').value)
+        self.zones = load_zones(zones_path)
+        self.crossing_margin = node.declare_parameter('crossing_margin', 2.0).value
+        node.get_logger().info(f'{len(self.zones)} crossing zones loaded from {zones_path}')
         self.max_failures = node.declare_parameter('max_waypoint_failures', 2).value
         node.declare_parameter('start_index', 0)
         self.failures = {}
@@ -128,6 +133,7 @@ class WaypointSystem:
                     self.profiles.apply(self.profiles.profile_for(index))
                     position = self.robot_position()
                     self.profiles.approach = self.approach_speed(index, position)
+                    self.update_crossing(position)
                     self.check_entered(index, position)
             else:
                 self.profiles.approach = 0.0
@@ -166,6 +172,13 @@ class WaypointSystem:
         if self.pending_previous_waypoint:
             self.pending_previous_waypoint = False
             self.send_from(max(0, self.start_index - 1))
+
+    def update_crossing(self, position):
+        crossing = update_crossing(self.profiles.crossing, position, self.zones, self.crossing_margin)
+        if crossing != self.profiles.crossing:
+            self.node.get_logger().info(
+                f'crossing {"started: only the stop approach limits speed" if crossing else "ended"}')
+            self.profiles.crossing = crossing
 
     def robot_position(self):
         try:

@@ -25,7 +25,7 @@ from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
-    tracks_in_frame, travel_window_for, YieldStateMachine, zones_file_for)
+    tracks_in_frame, travel_window_for, update_crossing, YieldStateMachine, zones_file_for)
 
 
 def yaw_of(q):
@@ -73,6 +73,7 @@ class YieldGuard(Node):
         self.declare_parameter('stop_no_yield_before', 20.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
         self.declare_parameter('stop_no_yield_after', 15.0)
         self.declare_parameter('skip_blocked_waypoint', True)
+        self.declare_parameter('crossing_margin', 2.0)  # 横断歩道・車道から出てこの距離 [m] までは横断中として退避・飛ばしで止まらない
         self.declare_parameter('unstick_enabled', True)  # 正面を塞がれて 8 秒動けなければ下がって走り直す
         # 固定の退避点 (空なら waypoints_file の <name>_wp.yaml に対する <name>_refuge_points.yaml)
         self.declare_parameter('refuge_points_file', '')
@@ -118,6 +119,7 @@ class YieldGuard(Node):
         self.lane = None
         self.robot_s = 0.0
         self.robot_xy = None
+        self.crossing = False
         self.nav_status = ''
         self.paused_index = None
         self.static = None
@@ -236,6 +238,10 @@ class YieldGuard(Node):
         odom_tracks = self.tracker.update(now, cluster_points(xy_odom, z=z))
         tracks = tracks_in_frame(odom_tracks, *map_odom)
         self.lane, self.robot_s, self.robot_xy = lane, robot_s, (rx, ry)
+        crossing = update_crossing(self.crossing, (rx, ry), self.zones(), self.get_parameter('crossing_margin').value)
+        if crossing != self.crossing:
+            self.get_logger().info(f'crossing {"started" if crossing else "ended"} at ({rx:.1f}, {ry:.1f})')
+            self.crossing = crossing
         self.obstacle_xy = xy
         oncoming = find_oncoming(
             lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half,
@@ -388,9 +394,9 @@ class YieldGuard(Node):
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
             oncoming=oncoming_for_machine(
                 self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),
-                near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
-                                self.get_parameter('stop_no_yield_before').value,
-                                self.get_parameter('stop_no_yield_after').value)),
+                self.crossing or near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
+                                                 self.get_parameter('stop_no_yield_before').value,
+                                                 self.get_parameter('stop_no_yield_after').value)),
             waiting_for=self.waiting_for)
         if action == 'pause':
             self.decision_lane = self.lane
@@ -467,7 +473,8 @@ class YieldGuard(Node):
         """向かっている waypoint (停止点以外) の上に物体があれば, 一時停止して次の waypoint から再開する"""
         k = self.target_index
         if (not self.get_parameter('skip_blocked_waypoint').value or k is None or k >= len(self.route) - 1
-                or k == self.skipped_index or self.nav_status != 'running' or self.machine.state != 'idle'):
+                or k == self.skipped_index or self.nav_status != 'running' or self.machine.state != 'idle'
+                or self.crossing):
             return
         now = self.get_clock().now().nanoseconds * 1e-9
         # 動いている相手を追従中と, 停止点の手前 20m 以内は飛ばさない. 0.5 秒続けて塞がれていたら飛ばす

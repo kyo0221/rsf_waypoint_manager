@@ -39,3 +39,12 @@ def test_profile_for_skips_signal_queue_while_oncoming_robot_blocks():
     assert queue_profile_name('wide_road', near=True, oncoming=True, available=True) == 'wide_road'
     assert queue_profile_name('wide_road', near=False, oncoming=False, available=True) == 'wide_road'
     assert queue_profile_name('wide_road', near=True, oncoming=False, available=False) == 'wide_road'
+
+
+def test_crossing_keeps_only_stop_approach_limit():
+    from rsf_waypoint_manager.utils.profile_manager import PASSING_SPEED, speed_limit_for
+    assert speed_limit_for(0.5, 0.001, 0.0, True, False) == 0.001
+    assert speed_limit_for(0.5, 0.0, 0.0, True, False) == PASSING_SPEED
+    assert speed_limit_for(0.5, 0.001, 0.0, True, True) == 0.0
+    assert speed_limit_for(0.5, 0.005, 0.3, False, True) == 0.3
+    assert speed_limit_for(0.0, 0.0, 0.0, False, False) == 0.0

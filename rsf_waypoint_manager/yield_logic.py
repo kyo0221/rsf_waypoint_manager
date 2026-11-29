@@ -571,6 +571,26 @@ def in_zones(p, zones):
     return any(point_in_polygon(p, z['points']) for z in zones)
 
 
+def distance_to_polygon(p, poly):
+    best = math.inf
+    n = len(poly)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
+        dx, dy = x2 - x1, y2 - y1
+        k = max(0.0, min(1.0, ((p[0] - x1) * dx + (p[1] - y1) * dy) / (dx * dx + dy * dy or 1.0)))
+        best = min(best, math.hypot(p[0] - x1 - k * dx, p[1] - y1 - k * dy))
+    return best
+
+
+def update_crossing(crossing, p, zones, margin):
+    """横断中か: 範囲 (横断歩道・車道) に入ったら True, 出ても範囲から margin[m] 離れるまで True のまま"""
+    if p is None:
+        return crossing
+    if in_zones(p, zones):
+        return True
+    return crossing and any(distance_to_polygon(p, z['points']) <= margin for z in zones)
+
+
 def segment_hits_zones(a, b, zones, step=0.1, allow_exit=False):
     """a から b への直線 (両端を含む, step[m] 刻み) が範囲を通れば True.
     allow_exit: a がいる範囲の中を進むのと, そこから外へ出る向きは許す (別の範囲や外から戻った範囲は不可)"""

@@ -877,6 +877,19 @@ def test_tracks_in_frame_moves_travel_origin():
     assert out[0].origin == pytest.approx((10.0, 8.0))
 
 
+def test_crossing_latches_until_margin_past_zone():
+    from rsf_waypoint_manager.yield_logic import update_crossing
+    zones = [{'name': 'signal_crosswalk', 'type': 'crosswalk',
+              'points': [[289.5, 191.0], [304.5, 191.0], [304.5, 196.0], [289.5, 196.0]]}]
+    assert not update_crossing(False, (305.1, 194.1), zones, 2.0)
+    assert update_crossing(False, (296.0, 194.6), zones, 2.0)
+    assert update_crossing(True, (288.8, 193.7), zones, 2.0)
+    assert update_crossing(True, (287.7, 192.6), zones, 2.0)
+    assert not update_crossing(True, (286.4, 188.2), zones, 2.0)
+    assert not update_crossing(False, (288.8, 193.7), zones, 2.0)
+    assert update_crossing(True, None, zones, 2.0)
+
+
 def test_oncoming_at_min_speed_is_detected_once_it_travels_one_and_half_metres():
     # 0.3 m/s の対向も検出する: 近づいた距離の履歴は oncoming_min_travel / min_speed より長く持つ
     from rsf_waypoint_manager.yield_logic import travel_window_for
