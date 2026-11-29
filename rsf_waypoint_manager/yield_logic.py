@@ -456,6 +456,24 @@ def near_stop_ahead(route, stops, k, within):
     return stop_ahead_within(route, stops, k, within) is not None
 
 
+def near_stop_point(route, stops, k, robot_xy, before, after):
+    """waypoint k へ向かうロボットが, 経路に沿って停止点の手前 before[m] から通過後 after[m] までにいれば True"""
+    if k is None or robot_xy is None or not route:
+        return False
+    k = min(k, len(route) - 1)
+    to_k = math.hypot(route[k][0] - robot_xy[0], route[k][1] - robot_xy[1])
+    if stop_ahead_within(route, stops, k, before - to_k) is not None:
+        return True
+    dist = -to_k
+    for j in range(k - 1, -1, -1):
+        dist += math.hypot(route[j + 1][0] - route[j][0], route[j + 1][1] - route[j][1])
+        if dist > after:
+            return False
+        if stops[j]:
+            return True
+    return False
+
+
 def stalled(history, now, window, min_move):
     """history [(t, (x, y))] で直近 window[s] 全体を通して移動が min_move[m] 未満なら True"""
     recent = [h for h in history if h[0] >= now - window - 1.0]
@@ -578,9 +596,9 @@ def filter_points_outside_zones(points, zones):
     return kept, dropped
 
 
-def oncoming_for_machine(oncoming, state, robot_xy, zones):
-    """状態機械へ渡す oncoming: 待避を始める前 (idle) にロボットが範囲内なら False (減速して渡り切るのを優先)"""
-    if oncoming and state == 'idle' and robot_xy is not None and in_zones(robot_xy, zones):
+def oncoming_for_machine(oncoming, state, robot_xy, zones, near_stop=False):
+    """状態機械へ渡す oncoming: 待避を始める前 (idle) にロボットが範囲内か停止点の前後なら False (減速して渡り切るのを優先)"""
+    if oncoming and state == 'idle' and (near_stop or (robot_xy is not None and in_zones(robot_xy, zones))):
         return False
     return bool(oncoming)
 

@@ -805,3 +805,25 @@ def test_passing_oncoming_min_ahead_excludes_beside_robot():
     tr = Track(id=1, x=10.2, y=0.8, vx=-1.0, vy=0.0, t=0.0, hits=10, reliable=True, span=1.0)
     assert not passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3, min_ahead=0.5)
     assert passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3)
+
+
+def test_near_stop_point_covers_before_and_after_the_stop():
+    from rsf_waypoint_manager.yield_logic import near_stop_point
+    route = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (40.0, 0.0), (50.0, 0.0)]
+    stops = [False, False, True, False, False, False]
+    assert near_stop_point(route, stops, 1, (-5.0, 0.0), 20.0, 15.0) is False
+    assert near_stop_point(route, stops, 1, (1.0, 0.0), 20.0, 15.0) is True
+    assert near_stop_point(route, stops, 2, (15.0, 0.0), 20.0, 15.0) is True
+    assert near_stop_point(route, stops, 3, (25.0, 0.0), 20.0, 15.0) is True
+    assert near_stop_point(route, stops, 4, (34.0, 0.0), 20.0, 15.0) is True
+    assert near_stop_point(route, stops, 4, (36.0, 0.0), 20.0, 15.0) is False
+    assert near_stop_point(route, stops, 5, (45.0, 0.0), 20.0, 15.0) is False
+    assert near_stop_point(route, stops, None, (15.0, 0.0), 20.0, 15.0) is False
+    assert near_stop_point(route, [False] * 6, 2, (15.0, 0.0), 20.0, 15.0) is False
+
+
+def test_oncoming_is_hidden_from_idle_machine_near_stop_point():
+    from rsf_waypoint_manager.yield_logic import oncoming_for_machine
+    assert oncoming_for_machine(True, 'idle', (0.0, 0.0), [], near_stop=True) is False
+    assert oncoming_for_machine(True, 'idle', (0.0, 0.0), [], near_stop=False) is True
+    assert oncoming_for_machine(True, 'waiting', (0.0, 0.0), [], near_stop=True) is True

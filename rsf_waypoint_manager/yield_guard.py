@@ -23,7 +23,7 @@ from tf2_ros import Buffer, TransformListener
 
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
-    filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
+    filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, Tracker,
     tracks_in_frame, YieldStateMachine, zones_file_for)
 
@@ -66,6 +66,8 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_lateral', [0.5, 2.0])  # 0.5 からにしてレーン内の小さな寄りも使う (ポールの間など)
         self.declare_parameter('refuge_step', 0.5)
         self.declare_parameter('refuge_min_sep', 1.0)  # 相手の横位置からこれ未満の点は相手の進路から外れきれない
+        self.declare_parameter('stop_no_yield_before', 20.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
+        self.declare_parameter('stop_no_yield_after', 15.0)
         self.declare_parameter('skip_blocked_waypoint', True)
         self.declare_parameter('unstick_enabled', True)  # 正面を塞がれて 8 秒動けなければ下がって走り直す
         # 固定の退避点 (空なら waypoints_file の <name>_wp.yaml に対する <name>_refuge_points.yaml)
@@ -376,7 +378,11 @@ class YieldGuard(Node):
         action = self.machine.step(
             now, enabled=self.get_parameter('enabled').value, running=self.nav_status == 'running',
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
-            oncoming=oncoming_for_machine(self.oncoming is not None, self.machine.state, self.robot_xy, self.zones()),
+            oncoming=oncoming_for_machine(
+                self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),
+                near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
+                                self.get_parameter('stop_no_yield_before').value,
+                                self.get_parameter('stop_no_yield_after').value)),
             waiting_for=self.waiting_for)
         if action == 'pause':
             self.decision_lane = self.lane
