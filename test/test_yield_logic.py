@@ -841,3 +841,37 @@ def test_oncoming_is_hidden_from_idle_machine_near_stop_point():
     assert oncoming_for_machine(True, 'idle', (0.0, 0.0), [], near_stop=True) is False
     assert oncoming_for_machine(True, 'idle', (0.0, 0.0), [], near_stop=False) is True
     assert oncoming_for_machine(True, 'waiting', (0.0, 0.0), [], near_stop=True) is True
+
+
+def test_oncoming_walker_needs_three_metres_of_travel():
+    # 1 m/s の歩行者: 速度の当てはめは 2 秒窓でも, 近づいた距離は 5 秒前からの変位で数える
+    lane = straight_lane()
+    kw = dict(half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3, min_ahead=2.5, min_travel=3.0)
+    tracks = track_series([12.0 - 1.0 * 0.1 * k for k in range(26)], window=2.0, min_span=1.0)  # 2.5 m 進んだ
+    assert find_oncoming(lane, 0.0, tracks, **kw) is None
+    tracks = track_series([12.0 - 1.0 * 0.1 * k for k in range(36)], window=2.0, min_span=1.0)  # 3.5 m 進んだ
+    assert find_oncoming(lane, 0.0, tracks, **kw) is not None
+
+
+def test_oncoming_beyond_ahead_is_ignored():
+    tracks = track_series([18.0 - 1.0 * 0.1 * k for k in range(41)], window=2.0, min_span=1.0)  # 14 m 先
+    assert find_oncoming(straight_lane(), 0.0, tracks, half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3,
+                         min_ahead=2.5, min_travel=3.0) is None
+
+
+def test_object_crossing_next_segment_beyond_corner_is_not_oncoming():
+    # 1129 wp167: 16m 先の曲がり角の先の区間を逆向きに横切る歩行者を対向とみなさない
+    lane = Lane([(0.0, 0.0), (0.0, 12.0), (1.4, 17.4), (3.4, 18.1), (13.4, 17.5)])
+    tracker = Tracker(window=2.0, min_span=1.0)
+    tracks = []
+    for k in range(61):
+        tracks = tracker.update(0.1 * k, [(5.8 - 1.3 * 0.1 * k, 18.2)])
+    assert find_oncoming(lane, 0.0, tracks, half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3,
+                         min_ahead=2.5, min_travel=3.0) is None
+
+
+def test_tracks_in_frame_moves_travel_origin():
+    from rsf_waypoint_manager.yield_logic import tracks_in_frame
+    tr = Track(1, 1.0, 0.0, origin=(3.0, 0.0))
+    out = tracks_in_frame([tr], 10.0, 5.0, math.pi / 2)
+    assert out[0].origin == pytest.approx((10.0, 8.0))

@@ -55,7 +55,11 @@ class YieldGuard(Node):
         self.declare_parameter('ahead', 18.0)
         self.declare_parameter('min_ahead', 2.5)
         self.declare_parameter('min_speed', 0.3)
-        self.declare_parameter('min_travel', 0.6)
+        self.declare_parameter('min_travel', 0.6)  # すれ違いの減速判定 (passing_oncoming) 用
+        # 対向の待避判定: 前方 oncoming_max_ahead[m] 以内で, 最大 5 秒前の位置からレーンに沿って oncoming_min_travel[m] 以上近づいた物体
+        # (追跡は ahead[m] から始めるので, 範囲に入った時点で履歴がたまっている)
+        self.declare_parameter('oncoming_max_ahead', 10.0)
+        self.declare_parameter('oncoming_min_travel', 3.0)
         self.declare_parameter('min_hits', 3)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
@@ -231,9 +235,10 @@ class YieldGuard(Node):
         self.lane, self.robot_s, self.robot_xy = lane, robot_s, (rx, ry)
         self.obstacle_xy = xy
         oncoming = find_oncoming(
-            lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half, ahead,
+            lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half,
+            self.get_parameter('oncoming_max_ahead').value,
             self.get_parameter('min_speed').value, self.get_parameter('min_hits').value,
-            self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('min_travel').value)
+            self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('oncoming_min_travel').value)
         self.oncoming = oncoming
         # 向かってくる物体とすれ違う間 (前方 4m・横 1.5m 以内) は減速させる (速度の上限はプロファイル管理が決める)
         robot_l = lane.project(rx, ry)[1]

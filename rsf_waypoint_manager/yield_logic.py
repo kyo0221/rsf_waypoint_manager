@@ -128,13 +128,16 @@ class Track:
     span: float = 0.0
     cone_count: int = 0
     cone: bool = False
+    trail: list = field(default_factory=list)  # travel_window 秒の位置履歴 (t, x, y). 速度の窓より長く持つ
+    origin: tuple = None  # trail の最も古い位置 (x, y). 近づいた距離の起点
 
 
 class Tracker:
     """最近傍で対応付け, 速度は window 秒の位置履歴への直線当てはめで求める (短い履歴, 大きな残差, 速すぎる track は速度不明)"""
 
     def __init__(self, gate=0.8, max_age=1.0, window=1.0, min_span=0.6, max_residual=0.15, max_speed=2.5,
-                 cone_max_span=0.85, cone_max_width=0.45, cone_frames=2):
+                 cone_max_span=0.85, cone_max_width=0.45, cone_frames=2, travel_window=5.0):
+        self.travel_window = travel_window
         self.cone_max_span, self.cone_max_width, self.cone_frames = cone_max_span, cone_max_width, cone_frames
         self.gate, self.max_age = gate, max_age
         self.window, self.min_span, self.max_residual, self.max_speed = window, min_span, max_residual, max_speed
@@ -180,7 +183,7 @@ class Tracker:
                 if d < self.gate and (best is None or d < best[0]):
                     best = (d, tr)
             if best is None:
-                tr = Track(self.next_id, x, y, t=t, history=[(t, x, y)])
+                tr = Track(self.next_id, x, y, t=t, history=[(t, x, y)], trail=[(t, x, y)], origin=(x, y))
                 self.mark_cone(tr, c)
                 self.tracks.append(tr)
                 self.next_id += 1
@@ -189,6 +192,8 @@ class Tracker:
             free.remove(tr)
             tr.x, tr.y, tr.t, tr.hits = x, y, t, tr.hits + 1
             tr.history.append((t, x, y))
+            tr.trail = [p for p in tr.trail if p[0] >= t - self.travel_window] + [(t, x, y)]
+            tr.origin = tr.trail[0][1:]
             self.mark_cone(tr, c)
             self.fit(tr)
         self.tracks = [tr for tr in self.tracks if t - tr.t <= self.max_age]
@@ -199,12 +204,19 @@ def tracks_in_frame(tracks, tx, ty, yaw):
     """track を剛体変換 (平行移動 tx, ty, 回転 yaw) した別座標系での複製を返す"""
     c, s = math.cos(yaw), math.sin(yaw)
     return [replace(tr, x=tx + c * tr.x - s * tr.y, y=ty + s * tr.x + c * tr.y,
-                    vx=c * tr.vx - s * tr.vy, vy=s * tr.vx + c * tr.vy) for tr in tracks]
+                    vx=c * tr.vx - s * tr.vy, vy=s * tr.vx + c * tr.vy,
+                    origin=None if tr.origin is None else (tx + c * tr.origin[0] - s * tr.origin[1],
+                                                           ty + s * tr.origin[0] + c * tr.origin[1]))
+            for tr in tracks]
 
 
 def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
                   max_stale=0.3, min_travel=0.0):
-    """lane 上で前方 min_ahead〜ahead[m], 横 half_width 以内をこちらへ向かう最も近い track (min_travel: 履歴の間に近づいた距離の下限)"""
+    """lane 上で前方 min_ahead〜ahead[m], 横 half_width 以内をこちらへ向かう最も近い track
+
+    min_travel: レーンに沿って近づいた距離の下限. origin (travel_window 秒前の位置) があればそこからの変位,
+    無ければ速度 x 履歴の長さ. 横切る物体や静止物の重心のぶれはレーン方向の変位が小さいので外れる
+    """
     best = None
     for tr in tracks:
         if tr.hits < min_hits or not tr.reliable or (now is not None and now - tr.t > max_stale):
@@ -214,7 +226,11 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
             continue
         h = lane.heading(s)
         closing = -(tr.vx * math.cos(h) + tr.vy * math.sin(h))
-        if closing < min_speed or closing * tr.span < min_travel:
+        if tr.origin is not None:
+            travel = -((tr.x - tr.origin[0]) * math.cos(h) + (tr.y - tr.origin[1]) * math.sin(h))
+        else:
+            travel = closing * tr.span
+        if closing < min_speed or travel < min_travel:
             continue
         if best is None or s < best.s:
             tr.s = s
