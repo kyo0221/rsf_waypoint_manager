@@ -451,6 +451,13 @@ def stop_ahead_within(route, stops, k, within):
     return None
 
 
+def track_motion(history, now, xy, active, keep=10.0):
+    """立て直しの判定対象 (active) の間だけ位置を積む. 停止点や退避で止まっていた時間を再開直後の不動に数えない"""
+    if not active:
+        return []
+    return [h for h in history if h[0] >= now - keep] + [(now, xy)]
+
+
 def near_stop_ahead(route, stops, k, within):
     """waypoint k から経路に沿って within[m] 以内 (k を含む) に停止点があれば True"""
     return stop_ahead_within(route, stops, k, within) is not None

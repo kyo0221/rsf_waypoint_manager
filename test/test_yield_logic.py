@@ -642,6 +642,20 @@ def test_stalled_needs_full_window_without_motion():
     assert not stalled(h[1:], 8.5, 8.0, 0.1)
 
 
+def test_stall_not_detected_right_after_resume():
+    from rsf_waypoint_manager.yield_logic import stalled, track_motion
+    h = []
+    for t in range(0, 20):
+        h = track_motion(h, float(t), (0.0, 0.0), active=False)
+    assert h == []
+    h = track_motion(h, 20.0, (0.0, 0.0), active=True)
+    assert not stalled(h, 20.0, 8.0, 0.1)
+    for t in range(21, 29):
+        h = track_motion(h, float(t), (0.0, 0.0), active=True)
+    assert stalled(h, 28.0, 8.0, 0.1)
+    assert min(x[0] for x in track_motion(h, 40.0, (0.0, 0.0), True)) >= 30.0
+
+
 def test_blocked_ahead_checks_points_in_front_of_robot():
     from rsf_waypoint_manager.yield_logic import blocked_ahead
     assert blocked_ahead([(0.4, 0.1)], (0.0, 0.0, 0.0), 0.5, 0.45)

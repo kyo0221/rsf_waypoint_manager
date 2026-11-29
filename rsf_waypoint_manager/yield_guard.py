@@ -24,7 +24,7 @@ from tf2_ros import Buffer, TransformListener
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
-    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, Tracker,
+    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
     tracks_in_frame, YieldStateMachine, zones_file_for)
 
 
@@ -488,11 +488,11 @@ class YieldGuard(Node):
 
     def check_stall(self, xy, rx, ry, now):
         """正面 (0.9m 以内, 横 0.65m 以内) を塞がれて 8 秒ほとんど動けなければ, 一時停止して下がり (同じ場所で繰り返すほど長く), 同じ waypoint から走り直す"""
-        self.motion = [m for m in self.motion if m[0] >= now - 10.0] + [(now, (rx, ry))]
         held = self.held[1] and now - self.held[0] < 1.0
-        if (not self.get_parameter('unstick_enabled').value or self.unstick_index is not None or held
-                or self.nav_status != 'running' or self.machine.state != 'idle' or self.target_index is None
-                or not stalled(self.motion, now, 8.0, 0.1)):
+        active = (self.get_parameter('unstick_enabled').value and self.unstick_index is None and not held
+                  and self.nav_status == 'running' and self.machine.state == 'idle' and self.target_index is not None)
+        self.motion = track_motion(self.motion, now, (rx, ry), active)
+        if not active or not stalled(self.motion, now, 8.0, 0.1):
             return
         try:
             pose = self.lookup('map', 'base_footprint')
