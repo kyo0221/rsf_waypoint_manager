@@ -359,22 +359,6 @@ def keep_seen_leader(leader, tracks, now, missed, max_missed):
     return (None, 0) if missed >= max_missed else (leader, missed)
 
 
-def held_leader_gap(lane, robot_s, track, now, hold, half, monitor, to_map):
-    """見えなくなった追従相手の最後の位置 (速度で 3 秒まで進める) までの距離と, 動かないので手放した相手までの距離を返す"""
-    if now - track.t > hold:
-        return None, None
-    # 検知が一瞬途切れても最後の速度で位置を進める (途切れるたびに上限と経路が切り替わると蛇行する)
-    last = to_map(predict_track(track, now, 3.0))
-    s, lateral = lane.project(last.x, last.y)
-    h = lane.heading(s)
-    moving = last.vx * math.cos(h) + last.vy * math.sin(h)
-    if s > robot_s and abs(lateral) <= 2.0 * half and monitor.update(now, last.id, moving):
-        return s - robot_s, None
-    if s > robot_s and last.id in monitor.released:
-        return None, s - robot_s
-    return None, None
-
-
 def should_resend_refuge(status, elapsed, retries, canceled_by_us, max_retries=3, early=2.0):
     """待機点ゴールが送ってすぐ (early 秒以内) に取り消し/中断されたら送り直す"""
     if canceled_by_us or retries >= max_retries or elapsed > early:
