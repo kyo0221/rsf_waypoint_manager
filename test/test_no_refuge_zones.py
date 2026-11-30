@@ -135,8 +135,8 @@ def test_no_pause_while_robot_in_zone():
 
 # ---- 実データの整合 ----
 STOPS = {
-    'crosswalk1': (48, 266), 'crosswalk2': (51, 261), 'lot_a': (61, 251), 'lot_b': (65, 248),
-    'koban': (82, 227), 'signal': (91, 215), 'station': (123, 184)}
+    'crosswalk1': (48, 245), 'crosswalk2': (51, 241), 'lot_a': (60, 232), 'lot_b': (63, 229),
+    'koban': (79, 212), 'signal': (88, 202), 'station': (115, 176)}
 
 
 def poly_dist(p, poly):
