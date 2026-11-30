@@ -15,7 +15,7 @@ def test_following_starts_at_wp10_not_wp9():
     """WP9 で止まり続けたので, 細い通路の追従は WP10 から. WP9 は既定 (確認走行区間の wide_road を引き継ぐ)"""
     w = load()
     assert 'profile' not in w[9]
-    assert w[10].get('profile') == 'following'
+    assert w[10].get('profile') == 'following_center'
 
 
 def profile_at(w, k):
