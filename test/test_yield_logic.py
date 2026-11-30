@@ -936,3 +936,76 @@ def test_near_stop_point_covers_span_between_close_stop_points():
     assert near_stop_point(route, stops, 2, (18.0, 0.0), 5.0, 5.0, pair_gap=20.0) is True
     assert near_stop_point(route, stops, 3, (22.0, 0.0), 5.0, 5.0, pair_gap=20.0) is True
     assert near_stop_point(route, stops, 5, (50.0, 0.0), 5.0, 5.0, pair_gap=20.0) is False
+
+
+def held_gap(track, now, hold, monitor=None):
+    from rsf_waypoint_manager.yield_logic import held_leader_gap, LeaderMonitor
+    monitor = monitor or LeaderMonitor(release_after=10.0, moving_speed=0.15)
+    return held_leader_gap(straight_lane(), 0.0, track, now, hold, 0.6, monitor, lambda tr: tr), monitor
+
+
+def test_held_leader_gap_drops_leader_lost_longer_than_hold():
+    gap, _ = held_gap(Track(id=1, x=2.0, y=0.0, vx=1.4, t=0.0), now=3.5, hold=3.0)
+    assert gap == (None, None)
+
+
+def test_held_leader_gap_keeps_recently_lost_leader_at_predicted_position():
+    (gap, released), _ = held_gap(Track(id=1, x=2.0, y=0.0, vx=1.4, t=0.0), now=0.5, hold=3.0)
+    assert gap == pytest.approx(2.0 + 1.4 * 0.5)
+    assert released is None
+
+
+def test_held_leader_gap_with_old_hold_keeps_leader_lost_3_5_seconds():
+    (gap, _), _ = held_gap(Track(id=1, x=2.0, y=0.0, vx=1.4, t=0.0), now=3.5, hold=30.0)
+    assert gap == pytest.approx(2.0 + 1.4 * 3.0)
+
+
+def test_held_leader_gap_releases_visible_stopped_leader_after_ten_seconds():
+    from rsf_waypoint_manager.yield_logic import LeaderMonitor
+    monitor = LeaderMonitor(release_after=10.0, moving_speed=0.15)
+    for now in (0.0, 3.0, 6.0, 9.0):
+        (gap, _), _ = held_gap(Track(id=2, x=2.0, y=0.0, t=now), now, 3.0, monitor)
+        assert gap == pytest.approx(2.0)
+    (gap, released), _ = held_gap(Track(id=2, x=2.0, y=0.0, t=10.5), 10.5, 3.0, monitor)
+    assert gap is None
+    assert released == pytest.approx(2.0)
+    assert 2 in monitor.released
+
+
+def test_find_leader_skips_overtaking_fast_mover_with_max_speed():
+    from rsf_waypoint_manager.yield_logic import find_leader
+    tracks = make_tracks([(2.3, 0.3, 1.4, 0.0)])
+    kw = dict(half_width=0.6, ahead=15.0, min_speed=0.2, min_hits=3)
+    assert find_leader(straight_lane(), 2.0, tracks, max_speed=1.2, **kw) is None
+    assert find_leader(straight_lane(), 2.0, tracks, **kw) is not None
+
+
+def test_find_leader_keeps_mover_under_max_speed():
+    from rsf_waypoint_manager.yield_logic import find_leader
+    tracks = make_tracks([(2.3, 0.3, 0.9, 0.0)])
+    assert find_leader(straight_lane(), 2.0, tracks, half_width=0.6, ahead=15.0, min_speed=0.2, min_hits=3,
+                       max_speed=1.2) is not None
+
+
+def test_find_leader_picks_slower_farther_mover_when_nearer_exceeds_max_speed():
+    from rsf_waypoint_manager.yield_logic import find_leader
+    tracks = make_tracks([(2.3, 0.3, 1.4, 0.0), (7.0, 0.0, 0.5, 0.0)])
+    leader = find_leader(straight_lane(), 2.0, tracks, half_width=0.6, ahead=15.0, min_speed=0.2, min_hits=3,
+                         max_speed=1.2)
+    assert leader is not None
+    assert leader.y == pytest.approx(0.0)
+
+
+def test_yield_guard_passes_follow_leader_max_speed_to_find_leader():
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'rsf_waypoint_manager', 'yield_guard.py')).read()
+    assert "declare_parameter('follow_leader_max_speed', 1.2)" in src
+    assert "max_speed=self.get_parameter('follow_leader_max_speed').value" in src
+
+
+def test_yield_guard_leader_hold_is_shorter_than_progress_allowance():
+    import os, re
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'rsf_waypoint_manager', 'yield_guard.py')).read()
+    hold = float(re.search(r"declare_parameter\('leader_hold', ([0-9.]+)\)", src).group(1))
+    # 見失った相手の残像の後ろで progress checker の 10 秒を超えて止まらない. 検知の数秒の途切れはつなぐ
+    assert 5.0 <= hold < 10.0

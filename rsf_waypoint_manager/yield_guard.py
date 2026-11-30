@@ -22,7 +22,7 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
 from rsf_waypoint_manager.yield_logic import (
-    align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
+    align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed, held_leader_gap,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, YieldStateMachine, zones_file_for)
@@ -45,7 +45,8 @@ class YieldGuard(Node):
         self.declare_parameter('follow_standoff', 3.5)  # 2.0 だと前走のコストを避けて左右に振れる
         self.declare_parameter('follow_time_gap', 1.5)
         self.declare_parameter('follow_max_speed', 1.0)
-        self.declare_parameter('leader_hold', 30.0)
+        self.declare_parameter('leader_hold', 8.0)  # 見失った相手の最後の位置を保持する秒数. 30 だと残像の後ろで progress checker (10 秒) を超えて止まる
+        self.declare_parameter('follow_leader_max_speed', 1.2)  # これより速い相手は追従しない. 追い越して割り込んだ相手を見失うと, その残像の後ろで止まり続ける
         self.declare_parameter('leader_release', 10.0)
         self.declare_parameter('leader_drop_frames', 5)
         self.declare_parameter('enabled', False)
@@ -317,7 +318,8 @@ class YieldGuard(Node):
         candidates = [tr for tr in exclude_cones(tracks) if tr.id not in self.leader_monitor.released]
         leader = find_leader(lane, robot_s, candidates, half, self.get_parameter('ahead').value,
                              self.get_parameter('follow_min_speed').value, self.get_parameter('min_hits').value, now,
-                             min_travel=self.get_parameter('follow_min_travel').value)
+                             min_travel=self.get_parameter('follow_min_travel').value,
+                             max_speed=self.get_parameter('follow_leader_max_speed').value)
         if leader is not None:
             if self.leader_last is None or self.leader_last.id != leader.id:
                 self.get_logger().info(f'following object at {leader.s - robot_s:.1f} m')
@@ -329,17 +331,13 @@ class YieldGuard(Node):
                 self.leader_last, odom_tracks, now, self.leader_missed, self.get_parameter('leader_drop_frames').value)
             if self.leader_last is None:
                 self.get_logger().info(f'leader #{lost} not seen, stop following')
-        gap = None
-        if self.leader_last is not None and now - self.leader_last.t <= self.get_parameter('leader_hold').value:
-            # 検知が一瞬途切れても最後の速度で位置を進める (途切れるたびに上限と経路が切り替わると蛇行する)
-            last = tracks_in_frame([predict_track(self.leader_last, now, 3.0)], *map_odom)[0]
-            s, lateral = lane.project(last.x, last.y)
-            h = lane.heading(s)
-            moving = last.vx * math.cos(h) + last.vy * math.sin(h)
-            if s > robot_s and abs(lateral) <= 2.0 * half and self.leader_monitor.update(now, last.id, moving):
-                gap = s - robot_s
-            elif s > robot_s and last.id in self.leader_monitor.released:
-                self.get_logger().info(f'leader at {s - robot_s:.1f} m has not moved, stop following')
+        gap, not_moved = None, None
+        if self.leader_last is not None:
+            gap, not_moved = held_leader_gap(
+                lane, robot_s, self.leader_last, now, self.get_parameter('leader_hold').value, half, self.leader_monitor,
+                lambda tr: tracks_in_frame([tr], *map_odom)[0])
+            if not_moved is not None:
+                self.get_logger().info(f'leader at {not_moved:.1f} m has not moved, stop following')
         if gap is None:
             self.leader_last = None
         enabled = self.get_parameter('follow_enabled').value and self.machine.state == 'idle'

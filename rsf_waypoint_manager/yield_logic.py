@@ -245,7 +245,7 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
 
 
 def find_leader(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, now=None, max_stale=0.3,
-                min_travel=0.0):
+                min_travel=0.0, max_speed=float('inf')):
     """lane 上で前方 ahead[m], 横 half_width 以内を同じ向きに min_speed 以上で進む最も近い track (追従相手)"""
     best = None
     for tr in tracks:
@@ -256,7 +256,7 @@ def find_leader(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, n
             continue
         h = lane.heading(s)
         forward = tr.vx * math.cos(h) + tr.vy * math.sin(h)
-        if forward < min_speed or forward * tr.span < min_travel:
+        if forward < min_speed or forward > max_speed or forward * tr.span < min_travel:
             continue
         if best is None or s < best.s:
             tr.s = s
@@ -357,6 +357,22 @@ def keep_seen_leader(leader, tracks, now, missed, max_missed):
         return seen, 0
     missed += 1
     return (None, 0) if missed >= max_missed else (leader, missed)
+
+
+def held_leader_gap(lane, robot_s, track, now, hold, half, monitor, to_map):
+    """見えなくなった追従相手の最後の位置 (速度で 3 秒まで進める) までの距離と, 動かないので手放した相手までの距離を返す"""
+    if now - track.t > hold:
+        return None, None
+    # 検知が一瞬途切れても最後の速度で位置を進める (途切れるたびに上限と経路が切り替わると蛇行する)
+    last = to_map(predict_track(track, now, 3.0))
+    s, lateral = lane.project(last.x, last.y)
+    h = lane.heading(s)
+    moving = last.vx * math.cos(h) + last.vy * math.sin(h)
+    if s > robot_s and abs(lateral) <= 2.0 * half and monitor.update(now, last.id, moving):
+        return s - robot_s, None
+    if s > robot_s and last.id in monitor.released:
+        return None, s - robot_s
+    return None, None
 
 
 def should_resend_refuge(status, elapsed, retries, canceled_by_us, max_retries=3, early=2.0):
