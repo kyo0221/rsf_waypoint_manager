@@ -908,3 +908,21 @@ def test_static_drift_does_not_accumulate_travel_over_long_window():
     tracks = track_series(drift, window=2.0, min_span=1.0, travel_window=6.0)
     assert find_oncoming(straight_lane(), 0.0, tracks, half_width=1.2, ahead=10.0, min_speed=0.3, min_hits=3,
                          min_ahead=2.5, min_travel=1.5) is None
+
+
+def test_keep_seen_leader_updates_while_seen():
+    from rsf_waypoint_manager.yield_logic import keep_seen_leader
+    old = Track(id=4, x=1.0, y=0.0, t=0.0)
+    new = Track(id=4, x=1.2, y=0.0, t=0.1)
+    assert keep_seen_leader(old, [new], 0.1, 3, 5) == (new, 0)
+
+
+def test_keep_seen_leader_drops_after_unseen_frames():
+    from rsf_waypoint_manager.yield_logic import keep_seen_leader
+    leader = Track(id=4, x=1.0, y=0.0, t=0.0)
+    stale = Track(id=4, x=1.0, y=0.0, t=0.0)
+    missed = 0
+    for k in range(1, 5):
+        kept, missed = keep_seen_leader(leader, [stale], 0.05 * k, missed, 5)
+        assert kept is leader and missed == k
+    assert keep_seen_leader(leader, [stale], 0.25, missed, 5) == (None, 0)

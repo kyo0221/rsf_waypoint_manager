@@ -23,7 +23,7 @@ from tf2_ros import Buffer, TransformListener
 
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
-    filter_points_outside_zones, in_zones, LeaderMonitor, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
+    filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, passing_oncoming, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, YieldStateMachine, zones_file_for)
 
@@ -47,6 +47,7 @@ class YieldGuard(Node):
         self.declare_parameter('follow_max_speed', 1.0)
         self.declare_parameter('leader_hold', 30.0)
         self.declare_parameter('leader_release', 10.0)
+        self.declare_parameter('leader_drop_frames', 5)
         self.declare_parameter('enabled', False)
         self.declare_parameter('follow_enabled', True)
         # 追従中に global の障害物層を切る (前走を避けて歩行者側を回る経路を防ぐ). 地図に無いコーンも経路計画から見えなくなる点に注意
@@ -111,6 +112,7 @@ class YieldGuard(Node):
         self.target_id = None
         self.target_last = None
         self.leader_last = None
+        self.leader_missed = 0
         self.limiting = False
         self.leader_monitor = LeaderMonitor(self.get_parameter('leader_release').value, 0.15)
         self.last_odom_pose = None
@@ -315,10 +317,13 @@ class YieldGuard(Node):
             if self.leader_last is None or self.leader_last.id != leader.id:
                 self.get_logger().info(f'following object at {leader.s - robot_s:.1f} m')
             self.leader_last = next(tr for tr in odom_tracks if tr.id == leader.id)
+            self.leader_missed = 0
         elif self.leader_last is not None:
-            seen = next((tr for tr in odom_tracks if tr.id == self.leader_last.id), None)
-            if seen is not None:
-                self.leader_last = seen
+            lost = self.leader_last.id
+            self.leader_last, self.leader_missed = keep_seen_leader(
+                self.leader_last, odom_tracks, now, self.leader_missed, self.get_parameter('leader_drop_frames').value)
+            if self.leader_last is None:
+                self.get_logger().info(f'leader #{lost} not seen, stop following')
         gap = None
         if self.leader_last is not None and now - self.leader_last.t <= self.get_parameter('leader_hold').value:
             # 検知が一瞬途切れても最後の速度で位置を進める (途切れるたびに上限と経路が切り替わると蛇行する)

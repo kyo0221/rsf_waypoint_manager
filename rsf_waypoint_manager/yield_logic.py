@@ -351,6 +351,14 @@ class LeaderMonitor:
         return True
 
 
+def keep_seen_leader(leader, tracks, now, missed, max_missed):
+    seen = next((tr for tr in tracks if tr.id == leader.id and tr.t >= now), None)
+    if seen is not None:
+        return seen, 0
+    missed += 1
+    return (None, 0) if missed >= max_missed else (leader, missed)
+
+
 def should_resend_refuge(status, elapsed, retries, canceled_by_us, max_retries=3, early=2.0):
     """待機点ゴールが送ってすぐ (early 秒以内) に取り消し/中断されたら送り直す"""
     if canceled_by_us or retries >= max_retries or elapsed > early:
