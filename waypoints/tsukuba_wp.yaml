@@ -265,9 +265,9 @@ waypoints:
   yaw: -0.109
   radius: 1.3
   stop: false
-- x: 73.74
-  y: 71.92
-  yaw: -0.196
+- x: 75.581
+  y: 71.159
+  yaw: -0.471
   radius: 0.85
   stop: true
   profile: following
@@ -308,38 +308,28 @@ waypoints:
   yaw: -0.034
   radius: 2.0
   stop: false
-- x: 143.664
-  y: 59.216
-  yaw: -0.168
-  radius: 2.0
-  stop: false
 - x: 153.406
   y: 57.77
   yaw: -0.085
   radius: 2.0
   stop: false
-- x: 161.78858947753906
-  y: 56.94329833984375
-  yaw: -0.13300000009643465
+- x: 163.159
+  y: 56.671
+  yaw: -0.065
   radius: 0.85
   stop: true
-- x: 163.337
-  y: 56.889
+- x: 168.939
+  y: 56.467
   yaw: -0.042
   radius: 2.0
   stop: false
-- x: 173.512
-  y: 55.909
-  yaw: -0.206
-  radius: 2.0
-  stop: false
-- x: 182.776
-  y: 54.33
+- x: 177.429
+  y: 55.499
   yaw: -0.045
   radius: 2.0
   stop: false
-- x: 185.61
-  y: 54.4
+- x: 185.965
+  y: 54.418
   yaw: 0.044
   radius: 0.85
   stop: true
@@ -388,14 +378,9 @@ waypoints:
   yaw: 0.282
   radius: 2.0
   stop: false
-- x: 271.996
-  y: 50.164
-  yaw: 0.388
-  radius: 2.0
-  stop: false
-- x: 275.501
-  y: 52.26
-  yaw: 1.016
+- x: 276.083
+  y: 52.198
+  yaw: 1.213
   radius: 2.0
   stop: false
 - x: 276.48
@@ -414,8 +399,8 @@ waypoints:
   yaw: 1.518
   radius: 1.3
   stop: false
-- x: 278.928
-  y: 87.837
+- x: 279.094
+  y: 87.858
   yaw: 1.498
   radius: 1.3
   stop: false
@@ -424,8 +409,8 @@ waypoints:
   yaw: 1.442
   radius: 1.3
   stop: false
-- x: 281.2666015625
-  y: 111.5644302368164
+- x: 281.635
+  y: 112.411
   yaw: 1.4939999673366195
   radius: 0.85
   stop: true
@@ -470,24 +455,13 @@ waypoints:
   radius: 0.85
   stop: true
   profile: following
-- x: 289.24395751953125
-  y: 193.1846160888672
+- x: 289.244
+  y: 192.901
   yaw: 0.01686700273530005
   radius: 0.8499999999999943
   stop: true
-- x: 295.7581787109375
-  y: 192.79074096679688
-  yaw: -0.06300000286996868
-  radius: 1.3
-  stop: false
-- x: 302.937
-  y: 192.861
-  yaw: -0.006
-  radius: 1.3
-  stop: false
-  profile: default
-- x: 312.5345764160156
-  y: 195.00335693359375
+- x: 305.145
+  y: 192.429
   yaw: 0.035112335800462524
   radius: 1.3
   stop: false
@@ -496,9 +470,9 @@ waypoints:
   yaw: 0.3239999987872973
   radius: 1.3
   stop: false
-- x: 321.51470947265625
-  y: 198.18438720703125
-  yaw: -0.031000000844535636
+- x: 322.004
+  y: 197.721
+  yaw: 0.102
   radius: 1.3
   stop: false
 - x: 331.027
@@ -585,26 +559,20 @@ waypoints:
   yaw: -0.02
   radius: 2.0
   stop: false
-- x: 486.223
-  y: 185.034
+- x: 485.245
+  y: 185.24
   yaw: -0.285
   radius: 1.3
   stop: false
   profile: road_edge_keep_poles
-- x: 489.733
-  y: 183.052
-  yaw: -0.69
-  radius: 1.3
-  stop: false
-  profile: road_edge_keep
-- x: 493.452
-  y: 179.295
+- x: 493.684
+  y: 180.196
   yaw: -0.908
   radius: 2.0
   stop: false
-- x: 495.543
-  y: 175.09
-  yaw: -1.22
+- x: 496.444
+  y: 173.828
+  yaw: -1.285
   radius: 2.0
   stop: false
 - x: 497.064
@@ -612,8 +580,8 @@ waypoints:
   yaw: -1.498
   radius: 1.3
   stop: false
-- x: 496.747
-  y: 165.316
+- x: 496.824
+  y: 164.312
   yaw: -1.689
   radius: 1.3
   stop: false
@@ -787,9 +755,9 @@ waypoints:
   yaw: 1.504
   radius: 1.33
   stop: false
-- x: 414.5404968261719
-  y: -43.79506301879883
-  yaw: 1.1118100912622864
+- x: 414.483
+  y: -44.925
+  yaw: 1.238
   radius: 0.9448176574707006
   stop: false
 - x: 415.53643798828125
@@ -802,15 +770,10 @@ waypoints:
   yaw: 0.3315752006617414
   radius: 1.2031184387207006
   stop: false
-- x: 422.7333679199219
-  y: -40.73065948486328
-  yaw: -0.08918876529114773
+- x: 428.831
+  y: -40.796
+  yaw: 0.043
   radius: 1.33
-  stop: false
-- x: 429.4419860839844
-  y: -41.038185119628906
-  yaw: 0.21599999911607135
-  radius: 0.87
   stop: false
 - x: 432.277
   y: -39.083
@@ -969,35 +932,20 @@ waypoints:
   yaw: 1.507
   radius: 2.0
   stop: false
-- x: 496.948
-  y: 169.887
-  yaw: 1.683
-  radius: 1.3
-  stop: false
-- x: 496.211
-  y: 172.816
+- x: 496.649
+  y: 172.842
   yaw: 1.894
   radius: 1.3
   stop: false
-- x: 494.361
-  y: 177.536
-  yaw: 2.053
-  radius: 2.0
-  stop: false
-- x: 491.198
-  y: 181.173
+- x: 493.103
+  y: 180.22
   yaw: 2.53
   radius: 2.0
   stop: false
-- x: 487.164
-  y: 184.567
-  yaw: 2.712
+- x: 486.855
+  y: 184.696
+  yaw: 2.9
   radius: 2.0
-  stop: false
-- x: 482.71
-  y: 185.566
-  yaw: 3.039
-  radius: 1.3
   stop: false
 - x: 472.744
   y: 186.307
@@ -1084,50 +1032,29 @@ waypoints:
   radius: 1.3
   stop: false
   profile: following
-- x: 319.654541015625
-  y: 200.25198364257812
+- x: 319.114
+  y: 200.098
   yaw: -3.0100000566595755
   radius: 0.85
   stop: true
-- x: 312.557
-  y: 199.511
-  yaw: -2.743
-  radius: 1.3
-  stop: false
-  profile: road_edge_keep
-- x: 306.818
-  y: 195.501
-  yaw: -2.66
-  radius: 1.3
-  stop: false
-- x: 305.062
-  y: 194.088
+- x: 304.985
+  y: 194.32
   yaw: -2.912
   radius: 0.85
   stop: true
-- x: 302.212
-  y: 193.563
-  yaw: -3.073
-  radius: 1.3
-  stop: false
-- x: 295.129
-  y: 194.027
-  yaw: 3.087
-  radius: 1.3
-  stop: false
 - x: 287.7494201660156
   y: 194.57308959960938
   yaw: -2.1737927437681694
   radius: 1.3
   stop: false
-- x: 286.47894287109375
-  y: 192.2163543701172
+- x: 285.938
+  y: 191.882
   yaw: -1.7075761105328262
   radius: 1.3000000000000114
   stop: false
-- x: 289.122
-  y: 189.191
-  yaw: -1.672
+- x: 286.315
+  y: 187.286
+  yaw: -1.449
   radius: 1.3
   stop: false
 - x: 287.147
@@ -1160,8 +1087,8 @@ waypoints:
   yaw: -1.664
   radius: 1.3
   stop: false
-- x: 282.35
-  y: 120.0
+- x: 282.618
+  y: 119.099
   yaw: -1.624
   radius: 0.85
   stop: true
@@ -1200,27 +1127,11 @@ waypoints:
   yaw: -1.671
   radius: 1.3
   stop: false
-- x: 275.372
-  y: 50.205
-  yaw: -1.971
+- x: 275.538
+  y: 48.979
+  yaw: -2.256
   radius: 1.3
   stop: false
-- x: 274.365
-  y: 48.339
-  yaw: -2.22
-  radius: 1.3
-  stop: false
-- x: 272.419
-  y: 46.657
-  yaw: -2.615
-  radius: 1.3
-  stop: false
-- x: 270.06201171875
-  y: 45.84299850463867
-  yaw: -3.012000000267994
-  radius: 2.0
-  stop: false
-  profile: wide_road
 - x: 267.284
   y: 45.866
   yaw: 3.1
@@ -1251,11 +1162,6 @@ waypoints:
   yaw: -3.102
   radius: 2.0
   stop: false
-- x: 213.017
-  y: 50.03
-  yaw: 3.108
-  radius: 2.0
-  stop: false
 - x: 207.622
   y: 51.047
   yaw: 3.0
@@ -1266,13 +1172,13 @@ waypoints:
   yaw: 3.012999996804054
   radius: 2.0
   stop: false
-- x: 191.7228546142578
-  y: 53.11953353881836
+- x: 191.669
+  y: 52.446
   yaw: 3.0419999952089136
   radius: 0.85
   stop: true
-- x: 187.772
-  y: 53.267
+- x: 185.589
+  y: 52.61
   yaw: 3.046
   radius: 2.0
   stop: false
@@ -1281,18 +1187,13 @@ waypoints:
   yaw: 3.04
   radius: 2.0
   stop: false
-- x: 168.1124725341797
-  y: 54.679988861083984
+- x: 168.063
+  y: 54.333
   yaw: -3.0909999841853653
   radius: 0.85
   stop: true
-- x: 164.526
-  y: 54.112
-  yaw: 3.058
-  radius: 2.0
-  stop: false
-- x: 157.966
-  y: 55.307
+- x: 161.957
+  y: 54.776
   yaw: 2.965
   radius: 2.0
   stop: false
@@ -1337,18 +1238,13 @@ waypoints:
   yaw: 2.705
   radius: 0.85
   stop: true
-- x: 79.514
-  y: 67.295
-  yaw: 2.715
-  radius: 2.0
-  stop: false
-- x: 70.66
-  y: 71.864
+- x: 74.763
+  y: 71.796
   yaw: 2.86
   radius: 2.0
   stop: false
-- x: 60.72
-  y: 72.789
+- x: 63.84
+  y: 73.545
   yaw: 3.065
   radius: 2.0
   stop: false
@@ -1418,8 +1314,8 @@ waypoints:
   yaw: -0.145
   radius: 1.3
   stop: false
-- x: 59.06
-  y: 1.431
-  yaw: -0.913
+- x: 59.773
+  y: 1.748
+  yaw: -0.105
   radius: 0.85
   stop: true
