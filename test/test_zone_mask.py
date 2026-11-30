@@ -66,3 +66,51 @@ def test_polyline_to_zones_side_uses_nearest_point_on_route_not_vertex():
     zones = polyline_to_zones([(4.0, 1.0), (4.2, 1.5)], [(0.0, 0.0), (10.0, 0.0)], 2.0, 'z')
     outer = zones[0]['points'][2:]
     assert all(p[1] > 1.0 for p in outer)
+
+
+def cell_value(ox, oy, w, data, x, y, res):
+    return data[int((y - oy) / res) * w + int((x - ox) / res)]
+
+
+def test_band_disabled_by_default_keeps_old_output():
+    zones = [square(10.0, 20.0, 2.0)]
+    assert rasterize_zones(zones, 0.1, 1.0, 100) == rasterize_zones(zones, 0.1, 1.0, 100, band_width=0.0)
+
+
+def test_band_outside_zone_is_max_within_core_and_decays_to_zero():
+    # 正方形 x 10..12. 右の縁 x=12 から外へ: 0.45m までは band_value, 1.0m で 0 へ直線で下がる
+    res = 0.05
+    ox, oy, w, h, data = rasterize_zones([square(10.0, 20.0, 2.0)], res, 1.0, 100,
+                                         band_width=1.0, band_core=0.45, band_value=98)
+    v = lambda x: cell_value(ox, oy, w, data, x, 21.0, res)
+    assert v(11.0) == 100                      # 中は従来どおり
+    assert v(12.0 + 0.025) == 98               # 縁のすぐ外
+    assert v(12.0 + 0.425) == 98               # core の内側
+    mid = v(12.0 + 0.725)                      # core と width の中間付近
+    assert 40 <= mid <= 58
+    assert v(12.0 + 0.975) <= 5
+
+
+def test_band_value_decreases_monotonically_away_from_zone():
+    res = 0.05
+    ox, oy, w, h, data = rasterize_zones([square(10.0, 20.0, 2.0)], res, 1.0, 100,
+                                         band_width=1.0, band_core=0.45, band_value=98)
+    vals = [cell_value(ox, oy, w, data, 12.0 + 0.025 + k * res, 21.0, res) for k in range(20)]  # 縁から 0.975m まで
+    assert all(a >= b for a, b in zip(vals, vals[1:]))
+    assert vals[0] == 98 and vals[-1] < 10
+
+
+def test_band_grid_extends_to_cover_band_even_with_small_margin():
+    ox, oy, w, h, data = rasterize_zones([square(10.0, 20.0, 2.0)], 0.1, 0.2, 100,
+                                         band_width=1.0, band_core=0.45, band_value=98)
+    assert ox <= 9.0 + 1e-9 and oy <= 19.0 + 1e-9
+    assert ox + w * 0.1 >= 13.0 - 1e-9 and oy + h * 0.1 >= 23.0 - 1e-9
+
+
+def test_band_takes_max_where_two_zones_bands_overlap_and_never_overwrites_zone():
+    res = 0.1
+    zones = [square(0.0, 0.0, 1.0, 'a'), square(1.6, 0.0, 1.0, 'b')]  # 隙間 0.6m
+    ox, oy, w, h, data = rasterize_zones(zones, res, 1.0, 100, band_width=1.0, band_core=0.45, band_value=98)
+    assert cell_value(ox, oy, w, data, 0.5, 0.5, res) == 100
+    assert cell_value(ox, oy, w, data, 2.1, 0.5, res) == 100
+    assert cell_value(ox, oy, w, data, 1.3, 0.5, res) == 98  # 両方の縁から 0.25-0.35m

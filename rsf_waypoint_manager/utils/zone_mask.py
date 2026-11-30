@@ -4,11 +4,17 @@ import math
 from rsf_waypoint_manager.yield_logic import point_in_polygon
 
 
-def rasterize_zones(zones, resolution, margin, value):
-    """(origin_x, origin_y, width, height, data): セル中心が多角形内なら value, 外は 0 (行優先)"""
+def rasterize_zones(zones, resolution, margin, value, band_width=0.0, band_core=0.0, band_value=0):
+    """(origin_x, origin_y, width, height, data): セル中心が多角形内なら value, 外は 0 (行優先)
+
+    band_width > 0 なら多角形の外側にも値を入れる. 縁から band_core[m] までは band_value,
+    そこから band_width[m] で 0 へ直線で下げる (global planner が縁ぎりぎりの経路を引かないように)
+    """
     pts = [p for z in zones for p in z['points']]
     if not pts:
         return 0.0, 0.0, 1, 1, [0]
+    if band_width > 0.0:
+        margin = max(margin, band_width)
     ox = min(p[0] for p in pts) - margin
     oy = min(p[1] for p in pts) - margin
     width = int(math.ceil((max(p[0] for p in pts) + margin - ox) / resolution - 1e-9))
@@ -25,7 +31,37 @@ def rasterize_zones(zones, resolution, margin, value):
             for c in range(c0, c1 + 1):
                 if point_in_polygon((ox + (c + 0.5) * resolution, cy), poly):
                     data[r * width + c] = int(value)
+    if band_width > 0.0:
+        add_band(data, zones, ox, oy, width, height, resolution, band_width, band_core, band_value)
     return ox, oy, width, height, data
+
+
+def add_band(data, zones, ox, oy, width, height, resolution, band_width, band_core, band_value):
+    """多角形の外 (data が 0 のセル) に, 縁からの距離で決まる帯の値を入れる (重なる所は大きい方)"""
+    import numpy as np
+    grid = np.array(data, dtype=np.int32).reshape(height, width)
+    band = np.zeros_like(grid)
+    n = int(math.ceil(band_width / resolution)) + 1
+    for z in zones:
+        poly = np.asarray(z['points'], dtype=float)
+        c0 = max(0, int(math.floor((poly[:, 0].min() - ox) / resolution)) - n)
+        c1 = min(width - 1, int(math.ceil((poly[:, 0].max() - ox) / resolution)) + n)
+        r0 = max(0, int(math.floor((poly[:, 1].min() - oy) / resolution)) - n)
+        r1 = min(height - 1, int(math.ceil((poly[:, 1].max() - oy) / resolution)) + n)
+        xs = ox + (np.arange(c0, c1 + 1) + 0.5) * resolution
+        ys = oy + (np.arange(r0, r1 + 1) + 0.5) * resolution
+        gx, gy = np.meshgrid(xs, ys)
+        dist = np.full(gx.shape, np.inf)
+        for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+            d = b - a
+            t = np.clip(((gx - a[0]) * d[0] + (gy - a[1]) * d[1]) / max(float(d @ d), 1e-12), 0.0, 1.0)
+            dist = np.minimum(dist, np.hypot(a[0] + d[0] * t - gx, a[1] + d[1] * t - gy))
+        ramp = np.clip((band_width - dist) / max(band_width - band_core, 1e-9), 0.0, 1.0)
+        vals = np.rint(band_value * ramp).astype(np.int32)
+        sub = band[r0:r1 + 1, c0:c1 + 1]
+        np.maximum(sub, vals, out=sub)
+    grid = np.where(grid == 0, band, grid)
+    data[:] = grid.ravel().tolist()
 
 
 def nearest_on_route(route, x, y):

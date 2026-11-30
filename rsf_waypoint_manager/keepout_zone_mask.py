@@ -23,6 +23,11 @@ class KeepoutZoneMask(Node):
         self.declare_parameter('value', 100)
         self.declare_parameter('soft_value', 97)  # nav2 の変換で cost 249 (254 の衝突にならない)
         self.declare_parameter('check_period', 1.0)
+        # global 用 (mask_topic) だけ, 外側に縁ほど高い帯を足す. filter は inflation の後に重なるので帯が無いと
+        # 中心 1 点で見る global planner が縁ぎりぎりの経路を引き, 車体の半幅 (0.26 + padding 0.15) がはみ出す
+        self.declare_parameter('band_width', 0.0)  # 0 で無効. 縁からこの距離で 0 になる
+        self.declare_parameter('band_core', 0.45)  # 縁からこの距離までは band_value
+        self.declare_parameter('band_value', 98)  # nav2 の変換で cost 252 (253 未満なので通れなくはならない)
         self.path = self.get_parameter('zones_file').value
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
         self.pub = self.create_publisher(OccupancyGrid, self.get_parameter('mask_topic').value, qos)
@@ -44,14 +49,18 @@ class KeepoutZoneMask(Node):
             return
         self.mtime = mtime
         zones = load_zones(self.path) if self.path else []
-        self.publish(self.pub, zones, self.get_parameter('value').value)
+        band = dict(band_width=float(self.get_parameter('band_width').value),
+                    band_core=float(self.get_parameter('band_core').value),
+                    band_value=int(self.get_parameter('band_value').value))
+        self.publish(self.pub, zones, self.get_parameter('value').value, band)
         if self.soft_pub:
             self.publish(self.soft_pub, zones, self.get_parameter('soft_value').value)
         self.get_logger().info(f'{len(zones)} keepout zones from {self.path}')
 
-    def publish(self, pub, zones, value):
+    def publish(self, pub, zones, value, band=None):
         res = float(self.get_parameter('resolution').value)
-        ox, oy, w, h, data = rasterize_zones(zones, res, float(self.get_parameter('margin').value), value)
+        ox, oy, w, h, data = rasterize_zones(zones, res, float(self.get_parameter('margin').value), value,
+                                             **(band or {}))
         msg = OccupancyGrid()
         msg.header.frame_id = self.get_parameter('frame_id').value
         msg.header.stamp = self.get_clock().now().to_msg()

@@ -77,6 +77,10 @@ def generate_launch_description():
                     'zones_file': zones,
                     'mask_topic': '/roadside_filter_mask',
                     'soft_mask_topic': '/roadside_soft_filter_mask',
+                    # global 用マスクに外側の帯 (縁から 0.45m は cost 252, 1.0m で 0) を足し, 経路を縁から離す
+                    'band_width': 1.0,
+                    'band_core': 0.45,
+                    'band_value': 98,
                     'use_sim_time': sim,
                 }],
                 output='screen',
