@@ -465,11 +465,13 @@ waypoints:
   yaw: 0.035112335800462524
   radius: 1.3
   stop: false
+  profile: wide_road
 - x: 317.3692321777344
   y: 196.6812286376953
   yaw: 0.3239999987872973
   radius: 1.3
   stop: false
+  profile: following
 - x: 322.004
   y: 197.721
   yaw: 0.102
@@ -1047,11 +1049,13 @@ waypoints:
   yaw: -2.1737927437681694
   radius: 1.3
   stop: false
+  profile: wide_road
 - x: 285.938
   y: 191.882
   yaw: -1.7075761105328262
   radius: 1.3000000000000114
   stop: false
+  profile: following
 - x: 286.315
   y: 187.286
   yaw: -1.449

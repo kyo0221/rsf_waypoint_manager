@@ -78,3 +78,15 @@ def test_waypoints_keep_clear_of_roadside_zones():
             pts = z['points']
             assert not point_in_polygon(p, pts)
             assert min(dist(p, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))) >= 0.5
+
+
+def test_signal_crosswalks_use_wide_road_and_return_to_following_after():
+    """信号の横断歩道 (往路 WP88->89, 復路 WP202->203) は道幅があるので global の障害物層を戻し (wide_road),
+    正面から来て止まった相手を経路ごと避ける. 渡った後は元の following に戻す"""
+    w = load()
+    assert profile_at(w, 88) == 'following'  # 信号待ちの列までは追従
+    assert profile_at(w, 89) == 'wide_road'
+    assert profile_at(w, 90) == 'following'
+    assert profile_at(w, 202) == 'following'
+    assert profile_at(w, 203) == 'wide_road'
+    assert profile_at(w, 204) == 'following'
