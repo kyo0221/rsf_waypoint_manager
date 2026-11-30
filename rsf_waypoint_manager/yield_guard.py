@@ -71,8 +71,10 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_lateral', [0.5, 2.0])  # 0.5 からにしてレーン内の小さな寄りも使う (ポールの間など)
         self.declare_parameter('refuge_step', 0.5)
         self.declare_parameter('refuge_min_sep', 1.0)  # 相手の横位置からこれ未満の点は相手の進路から外れきれない
-        self.declare_parameter('stop_no_yield_before', 20.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
-        self.declare_parameter('stop_no_yield_after', 15.0)
+        self.declare_parameter('stop_no_yield_before', 5.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
+        self.declare_parameter('stop_no_yield_after', 5.0)
+        self.declare_parameter('stop_pair_no_yield_gap', 20.0)
+        self.declare_parameter('crossing_no_yield_margin', 5.0)
         self.declare_parameter('skip_blocked_waypoint', True)
         self.declare_parameter('crossing_margin', 2.0)  # 横断歩道・車道から出てこの距離 [m] までは横断中として退避・飛ばしで止まらない
         self.declare_parameter('unstick_enabled', True)  # 正面を塞がれて 8 秒動けなければ下がって走り直す
@@ -122,6 +124,7 @@ class YieldGuard(Node):
         self.robot_s = 0.0
         self.robot_xy = None
         self.crossing = False
+        self.crossing_yield = False
         self.nav_status = ''
         self.paused_index = None
         self.static = None
@@ -244,6 +247,8 @@ class YieldGuard(Node):
         if crossing != self.crossing:
             self.get_logger().info(f'crossing {"started" if crossing else "ended"} at ({rx:.1f}, {ry:.1f})')
             self.crossing = crossing
+        self.crossing_yield = update_crossing(
+            self.crossing_yield, (rx, ry), self.zones(), self.get_parameter('crossing_no_yield_margin').value)
         self.obstacle_xy = xy
         oncoming = find_oncoming(
             lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half,
@@ -399,9 +404,10 @@ class YieldGuard(Node):
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
             oncoming=oncoming_for_machine(
                 self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),
-                self.crossing or near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
-                                                 self.get_parameter('stop_no_yield_before').value,
-                                                 self.get_parameter('stop_no_yield_after').value)),
+                self.crossing_yield or near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
+                                                       self.get_parameter('stop_no_yield_before').value,
+                                                       self.get_parameter('stop_no_yield_after').value,
+                                                       self.get_parameter('stop_pair_no_yield_gap').value)),
             waiting_for=self.waiting_for)
         if action == 'pause':
             self.decision_lane = self.lane

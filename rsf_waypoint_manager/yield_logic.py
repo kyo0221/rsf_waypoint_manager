@@ -493,7 +493,7 @@ def near_stop_ahead(route, stops, k, within):
     return stop_ahead_within(route, stops, k, within) is not None
 
 
-def near_stop_point(route, stops, k, robot_xy, before, after):
+def near_stop_point(route, stops, k, robot_xy, before, after, pair_gap=0.0):
     """waypoint k へ向かうロボットが, 経路に沿って停止点の手前 before[m] から通過後 after[m] までにいれば True"""
     if k is None or robot_xy is None or not route:
         return False
@@ -501,6 +501,11 @@ def near_stop_point(route, stops, k, robot_xy, before, after):
     to_k = math.hypot(route[k][0] - robot_xy[0], route[k][1] - robot_xy[1])
     if stop_ahead_within(route, stops, k, before - to_k) is not None:
         return True
+    if pair_gap > 0.0 and any(stops[:k]):
+        prev = max(j for j in range(k) if stops[j])
+        if stop_ahead_within(route, stops, prev + 1, pair_gap - math.hypot(
+                route[prev + 1][0] - route[prev][0], route[prev + 1][1] - route[prev][1])) is not None:
+            return True
     dist = -to_k
     for j in range(k - 1, -1, -1):
         dist += math.hypot(route[j + 1][0] - route[j][0], route[j + 1][1] - route[j][1])

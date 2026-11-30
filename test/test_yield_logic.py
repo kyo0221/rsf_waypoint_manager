@@ -926,3 +926,13 @@ def test_keep_seen_leader_drops_after_unseen_frames():
         kept, missed = keep_seen_leader(leader, [stale], 0.05 * k, missed, 5)
         assert kept is leader and missed == k
     assert keep_seen_leader(leader, [stale], 0.25, missed, 5) == (None, 0)
+
+
+def test_near_stop_point_covers_span_between_close_stop_points():
+    from rsf_waypoint_manager.yield_logic import near_stop_point
+    route = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (26.0, 0.0), (40.0, 0.0), (60.0, 0.0)]
+    stops = [False, True, False, True, False, True]
+    assert near_stop_point(route, stops, 2, (18.0, 0.0), 5.0, 5.0) is False
+    assert near_stop_point(route, stops, 2, (18.0, 0.0), 5.0, 5.0, pair_gap=20.0) is True
+    assert near_stop_point(route, stops, 3, (22.0, 0.0), 5.0, 5.0, pair_gap=20.0) is True
+    assert near_stop_point(route, stops, 5, (50.0, 0.0), 5.0, 5.0, pair_gap=20.0) is False
