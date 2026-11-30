@@ -25,3 +25,18 @@ def test_signal_queue_looks_only_at_the_waypoint_line():
     assert qg['use_route']
     assert qg['half_width'] < 0.7 - 0.18
     assert qg['half_width'] >= 0.4  # 線上に並ぶ人 (半径 0.25) が少しずれても拾う
+
+
+def test_following_center_local_costmap_has_no_footprint_padding():
+    """芝生の縁の物体と柱の隙間 (約 1.4m) で止まりかけないよう, local costmap の足跡の余白を 0 にする"""
+    local = yaml.safe_load(open(PROFILES))['profiles']['following_center']['parameters']['/local_costmap/local_costmap']
+    assert local['footprint_padding'] == 0.0
+    assert local['inflation_layer.inflation_radius'] == 0.5
+    assert local['inflation_layer.cost_scaling_factor'] == 6.0
+
+
+def test_poles_profile_local_costmap_has_no_footprint_padding():
+    """ポールの門 (空き約 0.9m) へ斜めに入っても MPPI の全軌道が衝突扱いにならないよう, local costmap の足跡の余白を 0 にする"""
+    p = yaml.safe_load(open(PROFILES))['profiles']['road_edge_keep_poles']['parameters']
+    assert p['/local_costmap/local_costmap']['footprint_padding'] == 0.0
+    assert p['/global_costmap/global_costmap']['footprint_padding'] == 0.22
