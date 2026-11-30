@@ -1,4 +1,5 @@
 import math
+import os
 
 import yaml
 from geometry_msgs.msg import PoseStamped
@@ -38,8 +39,11 @@ def load_waypoints(path):
 
 
 def save_waypoints(path, waypoints):
-    with open(path, 'w') as waypoint_file:
+    """realpath の先 (symlink-install なら src) へ in-place で書き, 書いたパスを返す"""
+    real_path = os.path.realpath(path)
+    with open(real_path, 'w') as waypoint_file:
         yaml.safe_dump({'waypoints': waypoints}, waypoint_file, sort_keys=False)
+    return real_path
 
 
 def yaw_to_quaternion(yaw):

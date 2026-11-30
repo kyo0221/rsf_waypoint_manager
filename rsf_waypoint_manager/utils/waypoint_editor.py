@@ -110,8 +110,8 @@ class WaypointEditor:
         self.refresh()
 
     def save(self, request, response):
-        save_waypoints(self.waypoints_file, self.waypoints)
+        saved_path = save_waypoints(self.waypoints_file, self.waypoints)
         response.success = True
-        response.message = f'saved {len(self.waypoints)} waypoints to {self.waypoints_file}'
+        response.message = f'saved {len(self.waypoints)} waypoints to {saved_path}'
         self.node.get_logger().info(response.message)
         return response
