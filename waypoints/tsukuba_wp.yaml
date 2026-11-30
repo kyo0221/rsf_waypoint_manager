@@ -1083,6 +1083,7 @@ waypoints:
   yaw: 3.043
   radius: 2.0
   stop: false
+  profile: road_edge_keep_poles
 - x: 333.443
   y: 198.555
   yaw: 2.969

@@ -31,6 +31,14 @@ def test_pole_gates_on_wp112_to_115_use_poles_profile():
     assert profile_at(w, 116) == 'road_edge_keep'
 
 
+def test_return_pole_gate_on_wp209_to_211_uses_poles_profile():
+    """復路の WP209->211 のポールの門 (x 339.4) も歩行者側や北へ回り込まず門の間を通す"""
+    w = load()
+    for k in (210, 211):
+        assert profile_at(w, k) == 'road_edge_keep_poles'
+    assert profile_at(w, 212) == 'following'
+
+
 def test_hotel_section_wp146_to_169_keeps_road_edge():
     """ホテル周辺 (WP146-169) は走行領域が狭く, はみ出しが失格に直結するので road_edge_keep で走る"""
     w = load()
