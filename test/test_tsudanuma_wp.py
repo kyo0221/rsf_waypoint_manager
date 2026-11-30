@@ -49,8 +49,12 @@ def test_waypoints_in_free_space_with_clearance():
         assert d >= 0.6, f'WP{i} は占有まで {d:.2f} m'
 
 
-def test_route_starts_with_no_following_profile():
-    """既定だと yield_guard が脇の静止物を前走とみなして止まるので, 始点から追従を切る wide_road にする"""
+def test_profiles_follow_road_width():
+    """つくばの使い分けを道幅で割り当てる: 広い道は wide_road, 中幅は default, 歩道は road_edge_keep, 植え込みの間は narrow"""
     w = load(WP_FILE)
-    assert w[0].get('profile') == 'wide_road'
-    assert all('profile' not in p for p in w[1:])
+    starts = {i: p['profile'] for i, p in enumerate(w) if 'profile' in p}
+    assert starts == {
+        0: 'wide_road', 13: 'road_edge_keep', 33: 'default', 51: 'wide_road', 91: 'default', 152: 'narrow',
+        156: 'road_edge_keep', 185: 'wide_road', 198: 'road_edge_keep', 230: 'wide_road', 243: 'road_edge_keep',
+        255: 'wide_road', 273: 'speed_down_following', 281: 'default', 306: 'road_edge_keep'}
+    assert [i for i, p in enumerate(w) if p['stop']] == [279]

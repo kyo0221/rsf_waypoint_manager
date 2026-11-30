@@ -70,6 +70,7 @@ waypoints:
   yaw: -0.263
   radius: 2.0
   stop: false
+  profile: road_edge_keep
 - x: 37.546
   y: -54.971
   yaw: -0.06
@@ -170,6 +171,7 @@ waypoints:
   yaw: 0.386
   radius: 2.0
   stop: false
+  profile: default
 - x: 138.023
   y: -46.371
   yaw: 1.072
@@ -260,6 +262,7 @@ waypoints:
   yaw: 1.459
   radius: 2.0
   stop: false
+  profile: wide_road
 - x: 136.626
   y: 45.368
   yaw: 1.598
@@ -460,6 +463,7 @@ waypoints:
   yaw: -1.115
   radius: 1.3
   stop: false
+  profile: default
 - x: 31.537
   y: -0.808
   yaw: -0.088
@@ -765,6 +769,7 @@ waypoints:
   yaw: -0.502
   radius: 1.3
   stop: false
+  profile: narrow
 - x: 76.92
   y: -45.222
   yaw: -1.507
@@ -785,6 +790,7 @@ waypoints:
   yaw: -0.041
   radius: 2.0
   stop: false
+  profile: road_edge_keep
 - x: 90.507
   y: -53.498
   yaw: 0.332
@@ -930,6 +936,7 @@ waypoints:
   yaw: 2.033
   radius: 1.3
   stop: false
+  profile: wide_road
 - x: 185.83
   y: 6.965
   yaw: 1.584
@@ -995,6 +1002,7 @@ waypoints:
   yaw: 1.642
   radius: 1.3
   stop: false
+  profile: road_edge_keep
 - x: 146.447
   y: 45.015
   yaw: 1.715
@@ -1155,6 +1163,7 @@ waypoints:
   yaw: 3.073
   radius: 1.3
   stop: false
+  profile: wide_road
 - x: 192.797
   y: 19.544
   yaw: 3.039
@@ -1220,6 +1229,7 @@ waypoints:
   yaw: -1.425
   radius: 1.3
   stop: false
+  profile: road_edge_keep
 - x: 147.188
   y: 7.17
   yaw: -1.737
@@ -1280,6 +1290,7 @@ waypoints:
   yaw: -1.196
   radius: 2.0
   stop: false
+  profile: wide_road
 - x: 160.151
   y: -45.945
   yaw: -2.519
@@ -1370,6 +1381,7 @@ waypoints:
   yaw: 1.558
   radius: 2.0
   stop: false
+  profile: speed_down_following
 - x: 137.303
   y: 33.875
   yaw: 1.504
@@ -1399,7 +1411,7 @@ waypoints:
   y: 58.918
   yaw: 1.552
   radius: 1.3
-  stop: false
+  stop: true
 - x: 138.674
   y: 67.805
   yaw: 1.552
@@ -1410,6 +1422,7 @@ waypoints:
   yaw: 1.68
   radius: 2.0
   stop: false
+  profile: default
 - x: 133.035
   y: 59.963
   yaw: -2.342
@@ -1535,6 +1548,7 @@ waypoints:
   yaw: -3.039
   radius: 1.3
   stop: false
+  profile: road_edge_keep
 - x: 122.482
   y: -52.926
   yaw: 3.136
