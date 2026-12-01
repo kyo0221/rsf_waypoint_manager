@@ -4,7 +4,7 @@ import os
 import numpy as np
 import rclpy
 import yaml
-from geometry_msgs.msg import PoseStamped, Twist
+from geometry_msgs.msg import PoseStamped, Twist, TwistStamped
 from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Duration
 from nav2_msgs.action import BackUp, NavigateToPose, Spin
@@ -78,6 +78,7 @@ class YieldGuard(Node):
         self.declare_parameter('crossing_no_yield_margin', 5.0)
         self.declare_parameter('skip_blocked_waypoint', True)
         self.declare_parameter('crossing_margin', 2.0)  # 横断歩道・車道から出てこの距離 [m] までは横断中として退避・飛ばしで止まらない
+        self.declare_parameter('slip_backup_speed', 0.2)
         self.declare_parameter('unstick_enabled', True)  # 正面を塞がれて 8 秒動けなければ下がって走り直す
         # 固定の退避点 (空なら waypoints_file の <name>_wp.yaml に対する <name>_refuge_points.yaml)
         self.declare_parameter('refuge_points_file', '')
@@ -161,6 +162,11 @@ class YieldGuard(Node):
         self.reverse_pub = self.create_publisher(Twist, '/cmd_vel_smoothed', 10)
         self.motion, self.unstick_index, self.held = [], None, (0.0, False)
         self.last_backup, self.backup_dist = None, 0.4
+        self.wheel_motion = (0.0, 0.0)
+        self.last_slip, self.slip_busy, self.slip_index, self.slip_resume = None, False, None, None
+        self.create_subscription(TwistStamped, '/icart/wheel_twist',
+                                 lambda m: setattr(self, 'wheel_motion', (m.twist.linear.x, m.twist.angular.z)), 10)
+        self.create_subscription(Bool, '/icart/drive_slip', self.on_slip, 10)
         self.create_subscription(Float32, '/waypoint_navigator/speed_override', self.on_override, 10)
         self.state_pub = self.create_publisher(String, '~/state', transient)
         self.oncoming_pub = self.create_publisher(Bool, '~/oncoming_ahead', 10)
@@ -184,6 +190,9 @@ class YieldGuard(Node):
                 self.skipped_index = None
         if self.nav_status == 'paused' and len(words) > 1:
             self.paused_index = int(words[1])
+            if self.slip_resume == 'pausing':
+                self.slip_resume = 'route'
+                self.after(0.5, self.slip_maneuver)
             if self.unstick_index is not None and self.unstick_index >= 0:
                 self.back_up()
             if self.skip_to is not None:
@@ -534,6 +543,61 @@ class YieldGuard(Node):
         self.unstick_index, self.motion = self.target_index, []
         self.pause_cli.call_async(Trigger.Request())
 
+    def on_slip(self, msg):
+        if not msg.data or self.slip_busy:
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        self.slip_dist, self.last_slip = backup_distance(self.last_slip, now, self.robot_xy or (0.0, 0.0),
+                                                         step=0.3, limit=0.9, near=2.0)
+        self.slip_busy, self.slip_motion = True, self.wheel_motion
+        self.get_logger().warn(f'drive slip (count {self.last_slip[2]}) at v {self.slip_motion[0]:.2f} '
+                               f'w {self.slip_motion[1]:.2f}, backing up {self.slip_dist:.1f} m')
+        if self.nav_status == 'running' and self.machine.state == 'idle':
+            self.slip_index, self.slip_resume = self.target_index, 'pausing'
+            self.pause_cli.call_async(Trigger.Request())
+        elif self.goal_handle is not None:
+            self.slip_resume = 'refuge'
+            self.goal_handle.cancel_goal_async().add_done_callback(lambda _: self.after(0.5, self.slip_maneuver))
+            self.goal_handle = None
+        else:
+            self.slip_resume = 'none'
+            self.slip_maneuver()
+
+    def slip_maneuver(self):
+        speed = self.get_parameter('slip_backup_speed').value
+        duration = min(self.slip_dist / speed, 12.0)
+        if self.slip_motion[0] < -0.05:
+            self.reverse(duration, self.slip_finish, speed=speed)
+            return
+        if not self.backup.wait_for_server(timeout_sec=0.5):
+            self.reverse(duration, self.slip_finish, speed=-speed)
+            return
+        goal = BackUp.Goal()
+        goal.target.x, goal.speed = self.slip_dist, speed
+        goal.time_allowance = Duration(sec=int(duration) + 5)
+
+        def done(result):
+            if result.status == GoalStatus.STATUS_SUCCEEDED:
+                self.after(0.5, self.slip_finish)
+            else:
+                self.reverse(duration, self.slip_finish, speed=-speed)
+        self.backup.send_goal_async(goal).add_done_callback(
+            lambda f: f.result().get_result_async().add_done_callback(lambda r: done(r.result()))
+            if f.result().accepted else self.reverse(duration, self.slip_finish, speed=-speed))
+
+    def slip_finish(self):
+        resume, self.slip_resume = self.slip_resume, None
+        if resume == 'route' and self.slip_index is not None:
+            self.set_start_index(self.slip_index)
+        elif resume == 'refuge':
+            if self.machine.state == 'moving' and self.refuge is not None:
+                self.goal_done = False
+                self.send_refuge()
+            else:
+                self.goal_done = True
+        self.slip_index = None
+        self.after(1.0, lambda: setattr(self, 'slip_busy', False))
+
     def back_up(self):
         index, self.unstick_index = self.unstick_index, -1
         goal = BackUp.Goal()
@@ -556,15 +620,15 @@ class YieldGuard(Node):
             lambda f: f.result().get_result_async().add_done_callback(lambda r: done(r.result()))
             if f.result().accepted else self.reverse(min(self.backup_dist / 0.1, 12.0), finish))
 
-    def reverse(self, duration, then):
-        self.get_logger().info(f'backup aborted, reversing directly for {duration:.0f} s')
+    def reverse(self, duration, then, speed=-0.1):
+        self.get_logger().info(f'moving directly at {speed:+.2f} m/s for {duration:.1f} s')
         end = self.get_clock().now().nanoseconds * 1e-9 + duration
         timer = None
 
         def step():
             if self.get_clock().now().nanoseconds * 1e-9 < end:
                 cmd = Twist()
-                cmd.linear.x = -0.1
+                cmd.linear.x = speed
                 self.reverse_pub.publish(cmd)
                 return
             self.reverse_pub.publish(Twist())
