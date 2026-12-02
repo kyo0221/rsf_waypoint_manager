@@ -10,8 +10,13 @@ from sensor_msgs_py import point_cloud2
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from scipy import ndimage
+from diagnostic_msgs.msg import DiagnosticStatus
 from std_msgs.msg import Float32
+from visualization_msgs.msg import MarkerArray
 from tf2_ros import Buffer, TransformListener
+
+from rsf_waypoint_manager.guard_factor import (
+    build_factor, none_factor, queue_specs, speed_limit_value, to_markers, to_status)
 
 
 def dilate(mask, resolution, radius):
@@ -137,6 +142,9 @@ class QueueGuard(Node):
         self.create_subscription(PointCloud2, self.get_parameter('tall_points_topic').value, self.on_cloud, 1)
         self.pub = self.create_publisher(Float32, '/waypoint_navigator/speed_override', 10)
         self.distance_pub = self.create_publisher(Float32, '~/obstacle_distance', 10)
+        self.factor_pub = self.create_publisher(DiagnosticStatus, '~/factor', 10)
+        self.marker_pub = self.create_publisher(MarkerArray, '~/markers', 10)
+        self.obstacle_pos, self.had_markers = None, None
         self.buf = Buffer()
         TransformListener(self.buf, self)
         self.create_timer(0.1, self.tick)
@@ -248,12 +256,33 @@ class QueueGuard(Node):
         hit &= ~static_hit(list(self.statics.values()), px, py)
         rows = np.where(hit.any(axis=1))[0]
         if len(rows) == 0:
+            self.obstacle_pos = None
             return None
+        self.obstacle_pos = (float(xs[rows[0]]), float(ys[rows[0]]))  # 車線の中心線上の, 最初に物体に当たる点
         return float(ds[rows[0]])
+
+    def publish_factor(self, distance=None, speed=None):
+        """止めている (速度を抑えている) 理由を ~/factor と ~/markers に出す. distance が None なら要因なし"""
+        limit = None if distance is None else speed_limit_value(speed, self.get_parameter('max_speed').value)
+        if limit is None:
+            self.factor_pub.publish(to_status(none_factor('queue_guard')))
+            specs = []
+        else:
+            self.factor_pub.publish(to_status(build_factor(
+                'queue_guard', 'queue', 'queue ahead at %.1f m' % distance, distance=distance, speed_limit=limit)))
+            pos = self.obstacle_pos
+            if pos is None:
+                specs = []
+            else:
+                specs = queue_specs((pos[0], pos[1], distance))
+        if specs or self.had_markers is not False:
+            self.marker_pub.publish(to_markers(specs, 'map', self.get_clock().now().to_msg()))
+        self.had_markers = bool(specs)
 
     def tick(self):
         enabled = self.get_parameter('enabled').value
         if not enabled or self.local is None:
+            self.publish_factor()
             if self.active:
                 self.pub.publish(Float32(data=0.0))
                 self.active = False
@@ -272,6 +301,7 @@ class QueueGuard(Node):
             speed = min(self.get_parameter('max_speed').value, max(0.005, speed))
             self.distance_pub.publish(Float32(data=distance))
         self.pub.publish(Float32(data=speed))
+        self.publish_factor(distance, speed)
         self.active = True
 
 

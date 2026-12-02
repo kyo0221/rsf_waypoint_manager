@@ -10,6 +10,7 @@ from builtin_interfaces.msg import Duration
 from nav2_msgs.action import BackUp, NavigateToPose, Spin
 from rcl_interfaces.msg import Parameter as ParameterMsg, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
+from diagnostic_msgs.msg import DiagnosticStatus
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -20,7 +21,10 @@ from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Bool, Float32, String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
+from visualization_msgs.msg import MarkerArray
 
+from rsf_waypoint_manager.guard_factor import (
+    build_factor, EventHold, select_factor, speed_limit_value, to_markers, to_status, yield_specs)
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
@@ -170,6 +174,10 @@ class YieldGuard(Node):
         self.state_pub = self.create_publisher(String, '~/state', transient)
         self.oncoming_pub = self.create_publisher(Bool, '~/oncoming_ahead', 10)
         self.blocker = None
+        self.factor_pub = self.create_publisher(DiagnosticStatus, '~/factor', 10)
+        self.marker_pub = self.create_publisher(MarkerArray, '~/markers', 10)
+        self.factor_hold = EventHold()
+        self.leader_gap, self.leader_pos, self.had_markers = None, None, None
         self.speed_pub = self.create_publisher(Float32, '/waypoint_navigator/speed_override', 10)
         self.create_timer(0.1, self.tick)
 
@@ -337,6 +345,10 @@ class YieldGuard(Node):
                 self.get_logger().info(f'leader at {s - robot_s:.1f} m has not moved, stop following')
         if gap is None:
             self.leader_last = None
+            self.leader_pos = None
+        else:
+            self.leader_pos = (last.x, last.y)
+        self.leader_gap = gap
         enabled = self.get_parameter('follow_enabled').value and self.machine.state == 'idle'
         if gap is not None and enabled:
             target = follow_speed(
@@ -424,7 +436,62 @@ class YieldGuard(Node):
                 self.goal_handle.cancel_goal_async().add_done_callback(lambda _: self.after(0.5, self.leave_refuge))
                 self.goal_handle = None
         self.state_pub.publish(String(data=self.machine.state))
+        self.publish_factor(now)
         self.oncoming_pub.publish(Bool(data=self.oncoming_ahead(now)))
+
+    def oncoming_info(self):
+        """待避の相手の (x, y, ロボットからの距離). 待避中でなければ None"""
+        if self.machine.state == 'idle' or self.robot_xy is None:
+            return None
+        if self.oncoming is not None:
+            xy = (self.oncoming.x, self.oncoming.y)
+        elif self.blocker is not None:
+            xy = self.blocker[0]
+        else:
+            xy = self.decision_xy
+        if xy is None:
+            return None
+        return xy[0], xy[1], math.hypot(xy[0] - self.robot_xy[0], xy[1] - self.robot_xy[1])
+
+    def publish_factor(self, now):
+        """速度を抑えた・止まった理由を ~/factor に, 相手や待機点を ~/markers に出す (判断には使わない)"""
+        name = 'yield_guard'
+        crossing = self.crossing
+        candidates = list(self.factor_hold.active(now))
+        oncoming = self.oncoming_info()
+        dist = None if oncoming is None else oncoming[2]
+        at = '' if dist is None else f' at {dist:.1f} m'
+        state = self.machine.state
+        if state == 'pausing':
+            candidates.append(build_factor(name, 'pausing', f'pausing for oncoming{at}', distance=dist, crossing=crossing))
+        elif state == 'moving':
+            candidates.append(build_factor(name, 'yielding', f'yielding to oncoming{at}', distance=dist, crossing=crossing))
+        elif state == 'waiting':
+            where = 'refuge' if self.refuge is not None else 'place'
+            candidates.append(build_factor(name, 'waiting', f'waiting at {where}', distance=dist, crossing=crossing))
+        if self.unstick_index is not None:
+            candidates.append(build_factor(name, 'backing_up', f'backing up {self.backup_dist:.1f} m',
+                                           distance=self.backup_dist, crossing=crossing))
+        if self.slip_busy:
+            slip_dist = getattr(self, 'slip_dist', None)
+            candidates.append(build_factor(name, 'slip_recovery', 'drive slip, re-running', distance=slip_dist, crossing=crossing))
+        if self.leader_gap is not None and self.limiting:
+            limit = speed_limit_value(self.limit_value, self.get_parameter('follow_max_speed').value)
+            candidates.append(build_factor(name, 'following', f'following leader at {self.leader_gap:.1f} m',
+                                           distance=self.leader_gap, speed_limit=limit, crossing=crossing))
+        self.factor_pub.publish(to_status(select_factor(name, crossing, candidates)))
+        leader = None
+        if self.leader_gap is not None and self.limiting and self.leader_pos is not None:
+            leader = (*self.leader_pos, self.leader_gap)
+        refuge = self.refuge[:2] if self.refuge is not None and state in ('moving', 'waiting') else None
+        specs = yield_specs(leader, oncoming, refuge)
+        if specs or self.had_markers is not False:
+            self.marker_pub.publish(to_markers(specs, 'map', self.get_clock().now().to_msg()))
+        self.had_markers = bool(specs)
+
+    def hold_event(self, state, message, distance=None, target_index=''):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        self.factor_hold.hold(now, build_factor('yield_guard', state, message, distance=distance, target_index=target_index))
 
     def oncoming_ahead(self, now):
         """待避の原因になった対向ロボットが, 最後に見えた位置 (前方 8m 以内のレーン上) にまだ残っていれば True"""
@@ -500,6 +567,7 @@ class YieldGuard(Node):
         if blocked and wp == k and now - first >= 0.5:
             self.blocked_wp = (None, now, now)
             self.skipped_index, self.skip_to = k, k + 1
+            self.hold_event('skip', f'skip WP {k} -> {k + 1}', target_index=f'{k}->{k + 1}')
             self.get_logger().info(f'waypoint {k} is occupied by an object, skipping to waypoint {k + 1}')
             self.pause_cli.call_async(Trigger.Request())
 
@@ -525,6 +593,7 @@ class YieldGuard(Node):
         self.get_logger().info(f'stuck in front of an object, backing up {self.backup_dist:.1f} m '
                                f'and retrying waypoint {self.target_index}')
         self.unstick_index, self.motion = self.target_index, []
+        self.hold_event('backing_up', f'backing up {self.backup_dist:.1f} m', distance=self.backup_dist)
         self.pause_cli.call_async(Trigger.Request())
 
     def on_slip(self, msg):
@@ -534,6 +603,7 @@ class YieldGuard(Node):
         self.slip_dist, self.last_slip = backup_distance(self.last_slip, now, self.robot_xy or (0.0, 0.0),
                                                          step=0.3, limit=0.9, near=2.0)
         self.slip_busy, self.slip_motion = True, self.wheel_motion
+        self.hold_event('slip_recovery', 'drive slip, re-running', distance=self.slip_dist)
         self.get_logger().warn(f'drive slip (count {self.last_slip[2]}) at v {self.slip_motion[0]:.2f} '
                                f'w {self.slip_motion[1]:.2f}, backing up {self.slip_dist:.1f} m')
         if self.nav_status == 'running' and self.machine.state == 'idle':
