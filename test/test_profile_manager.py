@@ -42,9 +42,9 @@ def test_profile_for_skips_signal_queue_while_oncoming_robot_blocks():
 
 
 def test_crossing_keeps_only_stop_approach_limit():
-    from rsf_waypoint_manager.utils.profile_manager import PASSING_SPEED, speed_limit_for
-    assert speed_limit_for(0.5, 0.001, 0.0, True, False) == 0.001
-    assert speed_limit_for(0.5, 0.0, 0.0, True, False) == PASSING_SPEED
-    assert speed_limit_for(0.5, 0.001, 0.0, True, True) == 0.0
-    assert speed_limit_for(0.5, 0.005, 0.3, False, True) == 0.3
-    assert speed_limit_for(0.0, 0.0, 0.0, False, False) == 0.0
+    from rsf_waypoint_manager.utils.profile_manager import speed_limit_for
+    assert speed_limit_for(0.5, 0.001, 0.0, False) == 0.001
+    assert speed_limit_for(0.5, 0.0, 0.0, False) == 0.5
+    assert speed_limit_for(0.5, 0.001, 0.0, True) == 0.0
+    assert speed_limit_for(0.5, 0.005, 0.3, True) == 0.3
+    assert speed_limit_for(0.0, 0.0, 0.0, False) == 0.0

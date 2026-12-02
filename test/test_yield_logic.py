@@ -456,7 +456,6 @@ def test_predict_track_extrapolates_briefly_lost_leader():
     assert tr.x == 10.0
 
 
-
 def test_find_refuge_picks_forward_diagonal_away_from_the_oncoming_side():
     # 相手がレーンの右寄り (lateral<0) なら左の点. 前方斜め前 (前方 3m まで, 出会う地点より手前) を優先する
     from rsf_waypoint_manager.yield_logic import find_refuge
@@ -676,20 +675,6 @@ def test_backup_distance_grows_when_stuck_again_at_same_place():
     assert d == pytest.approx(0.4)
 
 
-def test_passing_oncoming_detects_close_approaching_track():
-    # 前方 4m・横 1.5m 以内をこちらへ向かってくる物体があればすれ違い中 (減速する)
-    from rsf_waypoint_manager.yield_logic import passing_oncoming
-    lane = straight_lane()
-    near = Track(id=1, x=13.0, y=0.8, vx=-0.5, vy=0.0, t=0.0, hits=5, reliable=True)
-    assert passing_oncoming(lane, 10.0, 0.0, [near], 4.0, 1.5, 0.2)
-    far = Track(id=2, x=16.0, y=0.0, vx=-0.5, vy=0.0, t=0.0, hits=5, reliable=True)
-    assert not passing_oncoming(lane, 10.0, 0.0, [far], 4.0, 1.5, 0.2)
-    same_way = Track(id=3, x=12.0, y=0.0, vx=0.5, vy=0.0, t=0.0, hits=5, reliable=True)
-    assert not passing_oncoming(lane, 10.0, 0.0, [same_way], 4.0, 1.5, 0.2)
-    wide = Track(id=4, x=12.0, y=2.0, vx=-0.5, vy=0.0, t=0.0, hits=5, reliable=True)
-    assert not passing_oncoming(lane, 10.0, 0.0, [wide], 4.0, 1.5, 0.2)
-
-
 def test_cone_line_beside_waypoint_does_not_block_it():
     """歩道のコーン列 (経路の横 0.7m, 半径 0.18m) が waypoint の真横にあっても塞いでいるとはみなさない"""
     from rsf_waypoint_manager.yield_logic import SKIP_RADIUS, should_skip_waypoint
@@ -789,36 +774,6 @@ def test_split_obstacles_keeps_static_points_for_stall_check():
     assert len(dyn_xy) == 0 and len(dyn_z) == 0
     assert not blocked_ahead(dyn_xy, (0.0, 0.0, 0.0), 0.9, 0.65)
     assert blocked_ahead(stall_xy, (0.0, 0.0, 0.0), 0.9, 0.65)
-
-
-STRICT = dict(min_speed=0.3, min_hits=3, min_travel=0.6, min_ahead=0.5)
-
-
-def test_passing_oncoming_ignores_slow_short_travel_track():
-    # 経路脇の静止物の重心のずれ (遅く・近づいた距離も短い) はすれ違いとみなさない
-    from rsf_waypoint_manager.yield_logic import passing_oncoming
-    tr = Track(id=1, x=13.0, y=0.5, vx=-0.25, vy=0.0, t=0.0, hits=5, reliable=True, span=1.4)
-    assert not passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, **STRICT)
-
-
-def test_passing_oncoming_accepts_fast_track_with_strict_params():
-    from rsf_waypoint_manager.yield_logic import passing_oncoming
-    tr = Track(id=1, x=13.0, y=0.0, vx=-1.0, vy=0.0, t=0.0, hits=10, reliable=True, span=1.0)
-    assert passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, **STRICT)
-
-
-def test_passing_oncoming_min_hits_excludes_young_track():
-    from rsf_waypoint_manager.yield_logic import passing_oncoming
-    tr = Track(id=1, x=13.0, y=0.0, vx=-1.0, vy=0.0, t=0.0, hits=2, reliable=True, span=1.0)
-    assert not passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3, min_hits=3)
-    assert passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3, min_hits=0)
-
-
-def test_passing_oncoming_min_ahead_excludes_beside_robot():
-    from rsf_waypoint_manager.yield_logic import passing_oncoming
-    tr = Track(id=1, x=10.2, y=0.8, vx=-1.0, vy=0.0, t=0.0, hits=10, reliable=True, span=1.0)
-    assert not passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3, min_ahead=0.5)
-    assert passing_oncoming(straight_lane(), 10.0, 0.0, [tr], 4.0, 1.5, 0.3)
 
 
 def test_near_stop_point_covers_before_and_after_the_stop():

@@ -12,7 +12,6 @@ import math
 DEFAULT = 'default'
 SIGNAL_QUEUE = 'signal_queue'
 QUEUE_ZONE = 0.0
-PASSING_SPEED = 0.4
 
 
 def near_stop(waypoints, index, within):
@@ -28,9 +27,9 @@ def near_stop(waypoints, index, within):
     return False
 
 
-def speed_limit_for(profile_limit, override, approach, passing, crossing):
-    """速度上限 (0 は上限なし). 横断中は停止点の手前の減速だけ残し, プロファイル・追従・待機列・すれ違いでは減速しない"""
-    candidates = (approach,) if crossing else (profile_limit, override, approach, PASSING_SPEED if passing else 0.0)
+def speed_limit_for(profile_limit, override, approach, crossing):
+    """速度上限 (0 は上限なし). 横断中は停止点の手前の減速だけ残し, プロファイル・追従・待機列では減速しない"""
+    candidates = (approach,) if crossing else (profile_limit, override, approach)
     limits = [v for v in candidates if v > 0.0]
     return min(limits) if limits else 0.0
 
@@ -111,12 +110,7 @@ class ProfileManager:
         node.create_subscription(Float32, '~/speed_override', self.on_override, 10)
         self.oncoming = False
         node.create_subscription(Bool, '/yield_guard/oncoming_ahead', self.on_oncoming, 10)
-        self.passing = False
-        node.create_subscription(Bool, '/yield_guard/passing', self.on_passing, 10)
         node.create_timer(0.1, self.publish_speed)
-
-    def on_passing(self, msg):
-        self.passing = msg.data
 
     def on_oncoming(self, msg):
         self.oncoming = msg.data
@@ -127,8 +121,7 @@ class ProfileManager:
     def publish_speed(self):
         if self.current is None:
             return
-        limit = speed_limit_for(self.profiles[self.current]['speed_limit'], self.override, self.approach,
-                                self.passing, self.crossing)
+        limit = speed_limit_for(self.profiles[self.current]['speed_limit'], self.override, self.approach, self.crossing)
         msg = SpeedLimit()
         msg.header.stamp = self.node.get_clock().now().to_msg()
         msg.percentage = False
