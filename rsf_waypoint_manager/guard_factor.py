@@ -61,13 +61,14 @@ def hex_to_rgba(color, alpha):
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)) + (alpha,)
 
 
-BODY_SCALE = (0.6, 0.6, 1.2)
+# 三人称視点で浮いて見えないよう, waypoint の表示 (z=0 の円盤) からわずかに上に置く
+WAYPOINT_Z = 0.0
+LIFT = 0.05  # waypoint より上に描く高さの差 [m]
+BODY_THICKNESS = 0.05
+BODY_SCALE = (0.6, 0.6, BODY_THICKNESS)
 BODY_ALPHA = 0.9
-BODY_BOTTOM = 0.3  # ウェイポイントの円盤やコストマップより上に描くため浮かせる
-LABEL_Z = 2.6
-LABEL_HEIGHT = 0.6
-LABEL_OFFSET = 1.0  # 真上から見たときラベルの板が本体を隠さないよう +y 側にずらす [m]
-PLATE_COLOR = '#0F1417'
+LABEL_HEIGHT = 0.7
+LABEL_Z = WAYPOINT_Z + LIFT + LABEL_HEIGHT / 2.0  # 文字の下端が waypoint から LIFT 上
 
 
 def _spec(ns, shape, x, y, z, scale, rgba, text='', id_=None):
@@ -77,15 +78,11 @@ def _spec(ns, shape, x, y, z, scale, rgba, text='', id_=None):
             'scale': scale, 'rgba': rgba, 'text': text}
 
 
-def _target(ns, shape, scale, color, x, y, label, body_z=None):
-    if body_z is None:
-        body_z = BODY_BOTTOM + scale[2] / 2.0
-    body = _spec(ns, shape, x, y, body_z, scale, hex_to_rgba(color, BODY_ALPHA))
-    ly = y + LABEL_OFFSET
-    text = _spec(ns, 'text', x, ly, LABEL_Z, (0.0, 0.0, LABEL_HEIGHT), hex_to_rgba(color, 1.0), label)
-    plate = _spec(ns, 'cube', x, ly, LABEL_Z - 0.1, (0.36 * len(label) + 0.4, 0.8, 0.02),
-                  hex_to_rgba(PLATE_COLOR, 0.85), id_=2)
-    return [body, text, plate]
+def _target(ns, shape, scale, color, x, y, label):
+    """本体 (平たい形) と, その真上の文字. 背景の板は視点によって棒に見えるので出さない"""
+    body = _spec(ns, shape, x, y, WAYPOINT_Z + LIFT + scale[2] / 2.0, scale, hex_to_rgba(color, BODY_ALPHA))
+    text = _spec(ns, 'text', x, y, LABEL_Z, (0.0, 0.0, LABEL_HEIGHT), hex_to_rgba(color, 1.0), label)
+    return [body, text]
 
 
 def yield_specs(leader, oncoming, refuge):
@@ -97,7 +94,7 @@ def yield_specs(leader, oncoming, refuge):
         specs += _target('oncoming', 'cube', BODY_SCALE, '#F08B8B', oncoming[0], oncoming[1],
                          'oncoming %.1f m' % oncoming[2])
     if refuge is not None:
-        specs += _target('refuge', 'cylinder', (1.0, 1.0, 0.1), '#8DF08B', refuge[0], refuge[1], 'refuge', body_z=1.5)
+        specs += _target('refuge', 'cylinder', (1.0, 1.0, BODY_THICKNESS), '#8DF08B', refuge[0], refuge[1], 'refuge')
     return specs
 
 

@@ -91,21 +91,20 @@ def test_yield_specs_leader_and_oncoming_and_refuge():
     by = {(s['ns'], s['id']): s for s in specs}
     leader, label = by[('leader', 0)], by[('leader', 1)]
     assert leader['shape'] == 'cube' and (leader['x'], leader['y']) == (1.0, 2.0)
-    assert leader['scale'] == (0.6, 0.6, 1.2) and leader['rgba'][3] == 0.9
-    assert leader['z'] == pytest.approx(0.9)
-    assert label['shape'] == 'text' and label['text'] == 'leader 3.2 m' and label['scale'][2] == 0.6
-    assert label['z'] == 2.6 and label['rgba'] == hex_to_rgba('#F0BC8B', 1.0)
-    # 真上から見たとき板が本体を隠さないよう, ラベルと板は本体の +y 側 1.0m にずらす
-    assert (label['x'], label['y']) == (1.0, 3.0)
-    plate = by[('leader', 2)]
-    assert plate['shape'] == 'cube' and (plate['x'], plate['y'], plate['z']) == (1.0, 3.0, 2.5)
-    assert plate['rgba'] == hex_to_rgba('#0F1417', 0.85)
-    assert plate['scale'] == pytest.approx((0.36 * len('leader 3.2 m') + 0.4, 0.8, 0.02))
+    # 三人称視点で浮いて見えないよう, 本体は waypoint (z=0) から 0.05m だけ上の平たい形にする
+    assert leader['scale'] == (0.6, 0.6, 0.05) and leader['rgba'][3] == 0.9
+    assert leader['z'] == pytest.approx(0.075)
+    assert label['shape'] == 'text' and label['text'] == 'leader 3.2 m' and label['scale'][2] == 0.7
+    # 文字の下端が waypoint から 0.05m 上になる高さ
+    assert label['z'] == pytest.approx(0.05 + 0.7 / 2) and label['rgba'] == hex_to_rgba('#F0BC8B', 1.0)
+    # ラベルは本体の真上. 背景の板は出さない (視点によっては棒に見えるため)
+    assert (label['x'], label['y']) == (1.0, 2.0)
+    assert ('leader', 2) not in by
     assert by[('oncoming', 1)]['text'] == 'oncoming 4.1 m'
     assert by[('oncoming', 0)]['rgba'][:3] == hex_to_rgba('#F08B8B', 1.0)[:3]
     refuge = by[('refuge', 0)]
-    assert refuge['shape'] == 'cylinder' and refuge['scale'] == (1.0, 1.0, 0.1) and refuge['rgba'][3] == 0.9
-    assert refuge['z'] == 1.5 and by[('refuge', 1)]['rgba'] == hex_to_rgba('#8DF08B', 1.0)
+    assert refuge['shape'] == 'cylinder' and refuge['scale'] == (1.0, 1.0, 0.05) and refuge['rgba'][3] == 0.9
+    assert refuge['z'] == pytest.approx(0.075) and by[('refuge', 1)]['rgba'] == hex_to_rgba('#8DF08B', 1.0)
     assert by[('refuge', 1)]['text'] == 'refuge'
 
 
@@ -121,4 +120,4 @@ def test_queue_specs():
     assert [s for s in specs if s['shape'] == 'text'][0]['text'] == 'queue 1.5 m'
     body = [s for s in specs if s['id'] == 0][0]
     assert body['rgba'][:3] == hex_to_rgba('#EEF08B', 1.0)[:3] and body['rgba'][3] == 0.9
-    assert len([s for s in specs if s['id'] == 2]) == 1
+    assert len([s for s in specs if s['id'] == 2]) == 0  # 背景の板は出さない
