@@ -38,5 +38,20 @@ def test_following_center_local_costmap_has_no_footprint_padding():
 def test_poles_profile_local_costmap_has_no_footprint_padding():
     """ポールの門 (空き約 0.9m) へ斜めに入っても MPPI の全軌道が衝突扱いにならないよう, local costmap の足跡の余白を 0 にする"""
     p = yaml.safe_load(open(PROFILES))['profiles']['road_edge_keep_poles']['parameters']
-    assert p['/local_costmap/local_costmap']['footprint_padding'] == 0.0
+    # 0.0 だと S3 で対向ロボットの脇を 0.05m まで寄って抜ける. 0.08 でも門は通れ (S3 の通過時間は同じ), 脇の間隔は 0.15m 以上になる
+    assert p['/local_costmap/local_costmap']['footprint_padding'] == 0.08
     assert p['/global_costmap/global_costmap']['footprint_padding'] == 0.22
+
+
+def test_signal_queue_uses_small_static_margin():
+    """信号の停止線は植え込み等の固定物に近い. 既定の 0.5m だと停止線に並ぶ人やロボットまで固定物とみなして列を見落とし,
+    列の横の隙間へ入り込んで動けなくなる (詰まりの後退で列の後ろへ下がる) ので, 列を見る間は 0.2m にする"""
+    q = yaml.safe_load(open(PROFILES))['profiles']['signal_queue']['parameters']['/queue_guard']
+    assert q['static_margin'] == 0.2
+
+
+
+def test_signal_queue_allows_waiting_in_queue():
+    """停止点の手前の列で待つのは意図した停止なので, progress checker (既定 10 秒) で失敗にしない (失敗すると BT の待機 15 秒が入る)"""
+    c = yaml.safe_load(open(PROFILES))['profiles']['signal_queue']['parameters']['/controller_server']
+    assert c['progress_checker.movement_time_allowance'] == 180.0

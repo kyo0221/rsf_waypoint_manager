@@ -40,10 +40,15 @@ def test_return_pole_gate_on_wp197_to_199_uses_poles_profile():
 
 
 def test_hotel_section_wp138_to_160_keeps_road_edge():
-    """ホテル周辺 (WP138-160) は走行領域が狭く, はみ出しが失格に直結するので road_edge_keep で走る"""
+    """ホテル周辺 (WP138-160) は走行領域が狭く, はみ出しが失格に直結するので road_edge_keep で走る.
+    朱色路側帯沿いの狭い所 (WP146-160) は追い越さずに追従する (road_edge_keep_following):
+    人に道をふさがれたとき, その場で向きを変え続けたり植え込みの脇へ遠回りしたりせず, 後ろで待つ"""
     w = load()
-    for k in range(138, 161):
+    for k in range(138, 146):
         assert profile_at(w, k) == 'road_edge_keep'
+    for k in range(146, 161):
+        assert profile_at(w, k) == 'road_edge_keep_following'
+    assert profile_at(w, 161) == 'road_edge_keep'
 
 
 def test_hotel_section_wp138_to_160_uses_small_radius():
@@ -101,3 +106,14 @@ def test_return_last_stretch_from_wp221_uses_wide_road():
     for k in range(221, 239):
         assert profile_at(w, k) == 'wide_road'
     assert profile_at(w, 239) == 'default'
+
+
+
+def test_return_s3_wp188_to_199_uses_poles_profile_like_outbound():
+    """復路の S3 (WP188-199) にも往路と同じくポールの門 (空き約 1.0m) が並ぶ (WP188->189, 190->191, 191->192, 192->193, 194->195,
+    196->197, 198->199). road_edge_keep (global の余白 0.25) だと門に経路を引けず, 門の列の外 (経路から 1.3〜1.8m) を走る.
+    往路 (WP93-108) と同じ road_edge_keep_poles にする"""
+    w = load()
+    for k in range(189, 200):
+        assert profile_at(w, k) == 'road_edge_keep_poles'
+    assert profile_at(w, 200) == 'following'

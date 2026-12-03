@@ -46,3 +46,15 @@ def test_static_hit_outside_masks_is_false():
 def test_static_hit_without_masks_is_all_false():
     px = np.zeros((2, 3))
     assert not static_hit([], px, px).any()
+
+
+def test_static_masks_follow_margin():
+    # プロファイルで static_margin を変えたら, 保存してある地図から膨らませ直す
+    from rsf_waypoint_manager.queue_guard import static_masks
+    grid = np.zeros((20, 20), dtype=np.int16)
+    grid[10, 10] = 100
+    grids = {'/map': (info(20, 20, 0.1), grid)}
+    wide = static_masks(grids, 0.5)['/map'][1]
+    narrow = static_masks(grids, 0.2)['/map'][1]
+    assert wide[10, 15] and not narrow[10, 15]
+    assert narrow[10, 12]

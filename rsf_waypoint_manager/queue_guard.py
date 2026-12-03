@@ -86,6 +86,11 @@ def queue_objects(lethal, resolution, min_size, max_size, points=None, info=None
     return keep[labels]
 
 
+def static_masks(grids, margin):
+    """{topic: (info, 占有の格子)} を margin [m] だけ膨らませた {topic: (info, bool マスク)}"""
+    return {topic: (info, static_mask(grid, info.resolution, margin)) for topic, (info, grid) in grids.items()}
+
+
 def static_hit(statics, px, py):
     """map 座標の点 (px, py) が, いずれかの静的マスク [(info, mask), ...] に入っていれば True"""
     hit = np.zeros(np.shape(px), dtype=bool)
@@ -130,6 +135,7 @@ class QueueGuard(Node):
         self.grid = None
         self.objects = None
         self.statics = {}
+        self.static_grids, self.statics_margin = {}, None  # プロファイルで static_margin が変われば膨らませ直す
         self.cloud = None
         self.active = False
         transient = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -190,7 +196,9 @@ class QueueGuard(Node):
 
     def on_map(self, topic, msg):
         grid = np.array(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
-        self.statics[topic] = (msg.info, static_mask(grid, msg.info.resolution, self.get_parameter('static_margin').value))
+        self.static_grids[topic] = (msg.info, grid)
+        self.statics_margin = self.get_parameter('static_margin').value
+        self.statics = static_masks(self.static_grids, self.statics_margin)
 
     def pose(self, target, source):
         tf = self.buf.lookup_transform(target, source, rclpy.time.Time())
@@ -230,6 +238,9 @@ class QueueGuard(Node):
         return np.array(xs), np.array(ys), np.array(ds)
 
     def obstacle_distance(self):
+        margin = self.get_parameter('static_margin').value
+        if self.static_grids and margin != self.statics_margin:
+            self.statics_margin, self.statics = margin, static_masks(self.static_grids, margin)
         rx, ry, _ = self.pose('map', 'base_footprint')
         xs, ys, ds = self.lane(rx, ry, self.get_parameter('lookahead').value)
         if len(xs) < 2:

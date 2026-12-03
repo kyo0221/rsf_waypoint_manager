@@ -180,3 +180,36 @@ def test_real_fixed_refuge_points_all_outside_zones():
     inside = [(p['x'], p['y']) for p in pts if in_zones((p['x'], p['y']), zones)]
     assert inside == []
     assert not any(abs(p['x'] - 279.334) < 1e-3 and abs(p['y'] - 116.848) < 1e-3 for p in pts)
+
+
+def refuge_data():
+    wps, zones = real_data()
+    pts = yaml.safe_load(open(os.path.join(WAYPOINTS, 'tsukuba_refuge_points.yaml')))['refuge_points']
+    return wps, zones, [(p['x'], p['y']) for p in pts]
+
+
+def seg_dist(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / max(dx * dx + dy * dy, 1e-12)))
+    return math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1])
+
+
+def test_real_fixed_refuge_points_not_near_crosswalks_or_stop_points():
+    """横断歩道 (5m) と停止点 (5m), 続けて並ぶ停止点の間には固定の退避点を置かない (そこでは退避を始めないので使わない)"""
+    wps, zones, pts = refuge_data()
+    crosswalks = [z for z in zones if z['type'] == 'crosswalk']
+    stops = [i for i, w in enumerate(wps) if w['stop']]
+    xy = [(w['x'], w['y']) for w in wps]
+    pairs = [(a, b) for a, b in zip(stops, stops[1:]) if b == a + 1 and math.dist(xy[a], xy[b]) <= 20.0]
+    for p in pts:
+        assert min(poly_dist(p, z['points']) for z in crosswalks) >= 5.0, p
+        assert min(math.dist(p, xy[i]) for i in stops) >= 5.0, p
+        assert all(seg_dist(p, xy[a], xy[b]) >= 3.0 for a, b in pairs), p
+
+
+def test_real_fixed_refuge_points_stay_close_to_route():
+    """固定の退避点は経路から 1.25m 以内 (歩行者側へはみ出しすぎない. 元の位置と経路の中間)"""
+    wps, _, pts = refuge_data()
+    xy = [(w['x'], w['y']) for w in wps]
+    for p in pts:
+        assert min(seg_dist(p, a, b) for a, b in zip(xy, xy[1:])) <= 1.25, p

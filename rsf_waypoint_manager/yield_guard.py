@@ -27,9 +27,9 @@ from rsf_waypoint_manager.guard_factor import (
     build_factor, EventHold, select_factor, speed_limit_value, to_markers, to_status, yield_specs)
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
-    filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
+    filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, meet_ratio, narrow_on_lane, gate_just_ahead, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
-    tracks_in_frame, travel_window_for, update_crossing, YieldStateMachine, zones_file_for)
+    tracks_in_frame, travel_window_for, update_crossing, update_still_since, YieldStateMachine, zones_file_for)
 
 
 def yaw_of(q):
@@ -65,6 +65,8 @@ class YieldGuard(Node):
         # (追跡は ahead[m] から始めるので, 範囲に入った時点で履歴がたまっている)
         self.declare_parameter('oncoming_max_ahead', 10.0)
         self.declare_parameter('oncoming_min_travel', 1.5)
+        # 水平の広がりがこれ未満の物 (1 人の歩行者) は待避の相手にしない. 参加者は自分からよけ, 小さいロボットには付き添いの人がいる
+        self.declare_parameter('oncoming_min_width', 0.55)
         self.declare_parameter('min_hits', 3)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
@@ -73,8 +75,8 @@ class YieldGuard(Node):
         # その場の探索: 前方斜め前 (前方 refuge_ahead[m] まで, 左右 refuge_lateral[m]) を refuge_step 刻み
         self.declare_parameter('refuge_ahead', 3.0)
         self.declare_parameter('refuge_lateral', [0.5, 2.0])  # 0.5 からにしてレーン内の小さな寄りも使う (ポールの間など)
+        self.declare_parameter('refuge_gate_clear', 2.0)  # 門の手前この距離 [m] 以内は退避点にしない (門を抜けた相手が門の中で止まる)
         self.declare_parameter('refuge_step', 0.5)
-        self.declare_parameter('refuge_min_sep', 1.0)  # 相手の横位置からこれ未満の点は相手の進路から外れきれない
         self.declare_parameter('stop_no_yield_before', 5.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
         self.declare_parameter('stop_no_yield_after', 5.0)
         self.declare_parameter('stop_pair_no_yield_gap', 20.0)
@@ -87,6 +89,10 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_points_file', '')
         self.declare_parameter('refuge_behind', 3.0)  # 前方と真横に無いときだけ後方を探す範囲
         self.declare_parameter('refuge_fixed_ahead', 5.0)
+        # 出会う地点 = 相手との間隔 x ロボットの速さ / (ロボットの速さ + 相手の速さ). 速い相手ほど手前の退避先を選ぶ
+        self.declare_parameter('refuge_robot_speed', 0.8)
+        # 待機中に相手がこの秒数止まったまま (道を譲っている) なら, こちらが先に行く
+        self.declare_parameter('give_way_still_time', 4.0)
         self._refuge_points_path, self._refuge_points, self._refuge_points_zones = None, [], None
         # 退避禁止の範囲 (横断歩道と道路端の間の車道). 空なら waypoints_file の <name>_wp.yaml に対する <name>_no_refuge_zones.yaml
         self.declare_parameter('no_refuge_zones_file', '')
@@ -125,6 +131,7 @@ class YieldGuard(Node):
         self.last_odom_pose = None
         self.yielded_ids = set()
         self.waiting_for = False
+        self.decision_speed, self.target_still, self.going_first = 0.0, None, False
         self.lane = None
         self.robot_s = 0.0
         self.robot_xy = None
@@ -269,7 +276,8 @@ class YieldGuard(Node):
             lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half,
             self.get_parameter('oncoming_max_ahead').value,
             self.get_parameter('min_speed').value, self.get_parameter('min_hits').value,
-            self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('oncoming_min_travel').value)
+            self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('oncoming_min_travel').value,
+            min_width=self.get_parameter('oncoming_min_width').value)
         self.oncoming = oncoming
         for tr in odom_tracks:
             if tr.id == self.target_id:
@@ -288,7 +296,18 @@ class YieldGuard(Node):
             elif ahead_of_robot and self.machine.state == 'waiting' and points_near(xy, (last.x, last.y), 0.8):
                 # 追跡が途切れて (ID が変わる等) 見失っても, 最後に見えた位置に物体が残っていれば相手はまだいる
                 self.waiting_for = True
-        if self.machine.state == 'waiting' and not self.waiting_for:
+            if self.machine.state == 'waiting' and ahead_of_robot:
+                # 止まった相手は追跡の更新が途切れて最後の速さが残るので, 1 秒以上更新されなければ止まっているとみなす
+                speed = 0.0 if now - self.target_last.t >= 1.0 else math.hypot(last.vx, last.vy)
+                self.target_still = update_still_since(self.target_still, now, speed)
+                if self.target_still is not None and now - self.target_still >= self.get_parameter('give_way_still_time').value:
+                    if not self.going_first:
+                        self.get_logger().info(f'opponent has stopped for {now - self.target_still:.0f} s, going first')
+                        self.machine.release(now)
+                    self.going_first = True
+            if self.going_first:
+                self.waiting_for = False
+        if self.machine.state == 'waiting' and not self.waiting_for and not self.going_first:
             # 待機中は前方 10m 以内を 0.1m/s 以上で近づく物体を相手として追い直す (旋回での ID 変化や相手の減速で再開しないため)
             slow = find_oncoming(lane, robot_s, tracks, 2.0 * half, 10.0, 0.1,
                                  self.get_parameter('min_hits').value, now=now)
@@ -419,6 +438,8 @@ class YieldGuard(Node):
         if action == 'pause':
             self.decision_lane = self.lane
             self.decision_xy = (self.oncoming.x, self.oncoming.y)
+            self.decision_speed = math.hypot(self.oncoming.vx, self.oncoming.vy)
+            self.target_still, self.going_first = None, False
             self.target_id = self.oncoming.id
             self.target_last = None
             self.yielded_ids.add(self.oncoming.id)
@@ -427,6 +448,7 @@ class YieldGuard(Node):
         elif action == 'goto':
             self.goto_refuge()
         elif action == 'resume':
+            self.target_still, self.going_first = None, False
             self.target_id = None
             self.target_last = None
             if self.goal_handle is None:
@@ -723,10 +745,9 @@ class YieldGuard(Node):
     def choose_refuge(self, lane, cost):
         """(待機点 (x, y, yaw) か None, 選び方, 外れた理由の件数, 歩行者側) を返す"""
         limit = self.get_parameter('refuge_max_cost').value
-        min_sep = self.get_parameter('refuge_min_sep').value
-        _, opponent_l = lane.project(*self.decision_xy)
-        robot_l = lane.project(*self.robot_xy)[1]
-        why = {'cost': 0, 'path': 0, 'exit': 0, 'sep': 0, 'zone': 0}
+        robot_s, robot_l = lane.project(*self.robot_xy)
+        why = {'cost': 0, 'path': 0, 'exit': 0, 'zone': 0, 'narrow': 0, 'gate': 0}
+        gate_clear = self.get_parameter('refuge_gate_clear').value
 
         zones = self.zones()
 
@@ -743,11 +764,20 @@ class YieldGuard(Node):
             ps, _ = lane.project(*p)
             return cost_clear(p, lane.point(ps + 2.0, robot_l))
 
+        def narrow(s0, s1):
+            # ポールの門など, ロボット中心の置ける幅が 0.8m 未満の所を抜けた先へは退避しない (門の向こうの相手と挟まる)
+            return narrow_on_lane(lane, s0, s1, robot_l, cost)
+
+        def before_gate(p):
+            # 門のすぐ手前 (相手の来る側 gate_clear[m] 以内) には退避しない. 門を抜けた相手が門の中で止まり, 互いに進めなくなる
+            return gate_just_ahead(lane, lane.project(*p)[0], robot_l, cost, clear=gate_clear)
+
         def usable(p):
             # 外れた理由を数える (見つからなかったときのログ用)
             for key, ok in (('zone', lambda: not in_zones(p, zones)),
-                            ('sep', lambda: abs(lane.project(*p)[1] - opponent_l) >= min_sep),
                             ('cost', lambda: cost(*p) <= limit),
+                            ('narrow', lambda: not narrow(robot_s, lane.project(*p)[0])),
+                            ('gate', lambda: not before_gate(p)),
                             ('path', lambda: path_clear(self.robot_xy, p)), ('exit', lambda: exit_clear(p))):
                 if not ok():
                     why[key] += 1
@@ -764,10 +794,14 @@ class YieldGuard(Node):
             if not exit_clear(p):
                 why['exit'] += 1
                 return False
+            if before_gate(p):
+                why['gate'] += 1
+                return False
             return True
 
+        ratio = meet_ratio(self.get_parameter('refuge_robot_speed').value, self.decision_speed)
         refuge = choose_fixed_refuge(lane, self.robot_xy, self.decision_xy, self.refuge_points(),
-                                     self.get_parameter('refuge_fixed_ahead').value, check=usable)
+                                     self.get_parameter('refuge_fixed_ahead').value, check=usable, ratio=ratio)
         source = 'fixed'
         # 車道側へははみ出さない: ロボットから見て歩行者側 (keepout の帯がある側) だけを探す
         side = self.pedestrian_side(lane)
@@ -775,8 +809,8 @@ class YieldGuard(Node):
             refuge = find_refuge(
                 lane, self.robot_xy, self.decision_xy, free=usable_free, path_clear=path_clear,
                 ahead=self.get_parameter('refuge_ahead').value, lateral=tuple(self.get_parameter('refuge_lateral').value),
-                step=self.get_parameter('refuge_step').value, sides=(side,), min_sep=min_sep,
-                behind=self.get_parameter('refuge_behind').value)
+                step=self.get_parameter('refuge_step').value, sides=(side,),
+                behind=self.get_parameter('refuge_behind').value, ratio=ratio, narrow=narrow)
             source = 'search'
         if refuge is None:
             # ポールの間などを抜けて相手が横を通れる所まで 2-5m 後ろへ下がる (歩行者側を優先, 出口の確認はしない)

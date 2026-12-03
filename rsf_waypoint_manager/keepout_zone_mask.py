@@ -28,6 +28,10 @@ class KeepoutZoneMask(Node):
         self.declare_parameter('band_width', 0.0)  # 0 で無効. 縁からこの距離で 0 になる
         self.declare_parameter('band_core', 0.45)  # 縁からこの距離までは band_value
         self.declare_parameter('band_value', 98)  # nav2 の変換で cost 252 (253 未満なので通れなくはならない)
+        # 縁からこの距離までは band_hard_value. SmacPlanner2D は中心のコストしか見ないので, 車体の半幅より近くに中心を置かせない.
+        # KeepoutFilter は 100 未満を 253 未満のコストにするので, 経路を止めるには 100 (禁止領域と同じ)
+        self.declare_parameter('band_hard', 0.0)
+        self.declare_parameter('band_hard_value', 100)
         self.path = self.get_parameter('zones_file').value
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
         self.pub = self.create_publisher(OccupancyGrid, self.get_parameter('mask_topic').value, qos)
@@ -51,7 +55,9 @@ class KeepoutZoneMask(Node):
         zones = load_zones(self.path) if self.path else []
         band = dict(band_width=float(self.get_parameter('band_width').value),
                     band_core=float(self.get_parameter('band_core').value),
-                    band_value=int(self.get_parameter('band_value').value))
+                    band_value=int(self.get_parameter('band_value').value),
+                    band_hard=float(self.get_parameter('band_hard').value),
+                    band_hard_value=int(self.get_parameter('band_hard_value').value))
         self.publish(self.pub, zones, self.get_parameter('value').value, band)
         if self.soft_pub:
             self.publish(self.soft_pub, zones, self.get_parameter('soft_value').value)

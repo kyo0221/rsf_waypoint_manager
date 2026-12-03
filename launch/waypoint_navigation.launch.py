@@ -81,6 +81,12 @@ def generate_launch_description():
                     'band_width': 1.0,
                     'band_core': 0.45,
                     'band_value': 98,
+                    # 縁から 0.42m は禁止と同じ 100: SmacPlanner2D は中心のコストしか見ないので, 経路の中心を
+                    # 車体の半幅 + local の余白 (0.26 + 0.15) より縁に近づけない. KeepoutFilter は 100 未満を 253 未満にするので 100 にする
+                    'band_hard': 0.42,
+                    'band_hard_value': 100,
+                    # local でも朱色は禁止. ソフト (約 249) だと, 通路の真ん中の物で詰まった MPPI が朱色へ 0.3m はみ出して避ける
+                    'soft_value': 100,
                     'use_sim_time': sim,
                 }],
                 output='screen',

@@ -114,3 +114,34 @@ def test_band_takes_max_where_two_zones_bands_overlap_and_never_overwrites_zone(
     assert cell_value(ox, oy, w, data, 0.5, 0.5, res) == 100
     assert cell_value(ox, oy, w, data, 2.1, 0.5, res) == 100
     assert cell_value(ox, oy, w, data, 1.3, 0.5, res) == 98  # 両方の縁から 0.25-0.35m
+
+
+def test_band_hard_part_near_edge_blocks_planner_center():
+    # 縁から band_hard[m] までは band_hard_value (99 -> cost 253: SmacPlanner2D の中心で通れない). その外は従来の帯
+    res = 0.05
+    ox, oy, w, h, data = rasterize_zones([square(10.0, 20.0, 2.0)], res, 1.0, 100,
+                                         band_width=1.0, band_core=0.45, band_value=98, band_hard=0.33, band_hard_value=99)
+    v = lambda x: cell_value(ox, oy, w, data, x, 21.0, res)
+    assert v(11.0) == 100
+    assert v(12.0 + 0.025) == 99
+    assert v(12.0 + 0.275) == 99
+    assert v(12.0 + 0.425) == 98   # 硬い所の外は core の値
+    assert v(12.0 + 0.975) <= 5
+
+
+def test_band_hard_disabled_by_default():
+    zones = [square(10.0, 20.0, 2.0)]
+    kw = dict(band_width=1.0, band_core=0.45, band_value=98)
+    assert rasterize_zones(zones, 0.1, 1.0, 100, **kw) == rasterize_zones(zones, 0.1, 1.0, 100, band_hard=0.0, **kw)
+
+
+def test_launch_keeps_robot_out_of_vermilion_zones():
+    """朱色 (失格) は local でも禁止 (soft_value 100: MPPI が詰まっても通らない).
+    global は縁から 0.42m を禁止にして, 経路の中心を車体の半幅 + local の余白 (0.26 + 0.15) より縁に近づけない
+    (近いと local の禁止に足跡が触れて動けなくなる)"""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'launch', 'waypoint_navigation.launch.py')).read()
+    assert "'soft_value': 100," in src
+    assert "'band_hard': 0.42," in src
+    assert "'band_hard_value': 100," in src
+

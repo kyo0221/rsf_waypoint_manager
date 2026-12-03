@@ -130,6 +130,8 @@ class Track:
     cone: bool = False
     trail: list = field(default_factory=list)  # travel_window 秒の位置履歴 (t, x, y). 速度の窓より長く持つ
     origin: tuple = None  # trail の最も古い位置 (x, y). 近づいた距離の起点
+    width: float = None  # 直近 2 秒の水平の広がりの最大 [m]. クラスタに幅が無ければ None
+    widths: list = field(default_factory=list)  # (t, 広がり)
 
 
 class Tracker:
@@ -185,6 +187,7 @@ class Tracker:
             if best is None:
                 tr = Track(self.next_id, x, y, t=t, history=[(t, x, y)], trail=[(t, x, y)], origin=(x, y))
                 self.mark_cone(tr, c)
+                mark_width(tr, c, t)
                 self.tracks.append(tr)
                 self.next_id += 1
                 continue
@@ -195,9 +198,18 @@ class Tracker:
             tr.trail = [p for p in tr.trail if p[0] >= t - self.travel_window] + [(t, x, y)]
             tr.origin = tr.trail[0][1:]
             self.mark_cone(tr, c)
+            mark_width(tr, c, t)
             self.fit(tr)
         self.tracks = [tr for tr in self.tracks if t - tr.t <= self.max_age]
         return list(self.tracks)
+
+
+def mark_width(tr, c, t, window=2.0):
+    """クラスタ c (x, y, n, 高さの幅, 広がり) の広がりを直近 window 秒の最大として track に持たせる (向きで見える幅が変わるため)"""
+    if len(c) <= 4:
+        return
+    tr.widths = [p for p in tr.widths if p[0] >= t - window] + [(t, float(c[4]))]
+    tr.width = max(w for _, w in tr.widths)
 
 
 def travel_window_for(min_travel, min_speed, margin=1.0):
@@ -216,7 +228,7 @@ def tracks_in_frame(tracks, tx, ty, yaw):
 
 
 def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
-                  max_stale=0.3, min_travel=0.0):
+                  max_stale=0.3, min_travel=0.0, min_width=0.0):
     """lane 上で前方 min_ahead〜ahead[m], 横 half_width 以内をこちらへ向かう最も近い track
 
     min_travel: レーンに沿って近づいた距離の下限. origin (travel_window 秒前の位置) があればそこからの変位,
@@ -227,6 +239,8 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
     for tr in tracks:
         if tr.hits < min_hits or not tr.reliable or (now is not None and now - tr.t > max_stale):
             continue
+        if min_width > 0.0 and tr.width is not None and tr.width < min_width:
+            continue  # 1 人の歩行者など幅の狭い物は自分からよけるので待避の相手にしない
         s, lateral = lane.project(tr.x, tr.y)
         if not max(min_ahead, 0.0) < s - robot_s <= ahead or abs(lateral) > half_width:
             continue
@@ -283,6 +297,10 @@ class YieldStateMachine:
 
     def enter(self, state, now):
         self.state, self.since = state, now
+
+    def release(self, now):
+        """待機中の相手を待たずに再開する (相手が止まって道を譲っている): 次の step で 'resume' を返す"""
+        self.last_oncoming = now - self.clear_time
 
     def step(self, now, enabled, running, paused, oncoming, goal_done, waiting_for=False):
         """waiting_for: 待避の原因になった物体がまだ前方 (真横を過ぎていない) にいる"""
@@ -388,12 +406,52 @@ def predict_track(track, now, max_dt):
     return replace(track, x=track.x + track.vx * dt, y=track.y + track.vy * dt)
 
 
+def meet_ratio(robot_speed, opponent_speed):
+    """相手と出会うまでにロボットが進める, 相手との間隔に対する割合 (同じ速さなら 0.5. 相手の速さが分からなければ 0.5)"""
+    if opponent_speed <= 0.0 or robot_speed <= 0.0:
+        return 0.5
+    return robot_speed / (robot_speed + opponent_speed)
+
+
+def update_still_since(since, now, speed, max_speed=0.15):
+    """相手が止まっている (speed < max_speed) 間は止まり始めた時刻を保ち, 動いたら None"""
+    if speed >= max_speed:
+        return None
+    return now if since is None else since
+
+
+def narrow_on_lane(lane, s0, s1, robot_l, cost, span=1.2, min_free=0.8, step=0.2, lat_step=0.1, blocked=99):
+    """レーンに沿って s0〜s1 の間に, ロボット中心の置ける幅 (cost < blocked が続く横の幅) が min_free[m] 未満の所 (ポールの門など) があれば True.
+    レーン上の横位置 robot_l が塞がれている所 (相手のロボット等) は門とみなさない"""
+    offsets = np.arange(-span, span + 1e-6, lat_step)
+    center = int(np.argmin(np.abs(offsets)))
+    for s in np.arange(min(s0, s1), max(s0, s1) + 1e-6, step):
+        free = [cost(*lane.point(s, robot_l + o)) < blocked for o in offsets]
+        if not free[center]:
+            continue
+        lo, hi = center, center
+        while lo > 0 and free[lo - 1]:
+            lo -= 1
+        while hi < len(free) - 1 and free[hi + 1]:
+            hi += 1
+        if (hi - lo + 1) * lat_step < min_free:
+            return True
+    return False
+
+
+def gate_just_ahead(lane, s, robot_l, cost, clear=2.0):
+    """レーン上の位置 s から前 (相手の来る向き) clear[m] 以内に門などの狭い所があれば True.
+    門のすぐ手前で待つと, 門を抜けた相手がロボットの手前 (門の中) で止まり, 互いに進めなくなる"""
+    return narrow_on_lane(lane, s + 0.2, s + clear, robot_l, cost)
+
+
 def find_refuge(lane, robot_xy, opponent_xy, free, path_clear, ahead=3.0, lateral=(1.0, 2.0), step=0.5,
-                sides=(1.0, -1.0), min_sep=0.0, behind=0.0):
-    """前方斜め前 (出会う地点の手前), 無ければ真横, 後方 (behind[m] まで) の順に free と path_clear を満たす待機点 (x, y, yaw) を探す"""
+                sides=(1.0, -1.0), behind=0.0, ratio=0.5, narrow=None):
+    """前方斜め前 (出会う地点の手前), 無ければ真横, 後方 (behind[m] まで) の順に free と path_clear を満たす待機点 (x, y, yaw) を探す.
+    出会う地点は相手との間隔の ratio 倍 (meet_ratio). 同じ段では横へ寄る量が小さい点 (歩行者側へはみ出しにくい) を選ぶ"""
     robot_s, robot_l = lane.project(*robot_xy)
     opponent_s, opponent_l = lane.project(*opponent_xy)
-    limit = min(ahead, (opponent_s - robot_s) / 2.0 - 0.5)
+    limit = min(ahead, (opponent_s - robot_s) * ratio - 0.5)
     for forward in (np.arange(step, limit + 1e-6, step), np.array([0.0]), -np.arange(step, behind + 1e-6, step)):
         best = None
         for ds in forward:
@@ -402,11 +460,13 @@ def find_refuge(lane, robot_xy, opponent_xy, free, path_clear, ahead=3.0, latera
                 for dl in np.arange(lateral[0], lateral[1] + 1e-6, step):
                     l = robot_l + side * dl
                     p = lane.point(s, l)
-                    if abs(l - opponent_l) < min_sep or not free(p) or not path_clear(robot_xy, p):
+                    if not free(p) or not path_clear(robot_xy, p):
                         continue
-                    # 前方は向きの変化が小さい点, 真横と後方は移動が短い点
+                    if narrow is not None and ds != 0.0 and narrow(robot_s, s):
+                        continue  # 門などの狭い所を抜けた先 (手前) には退避しない
+                    # 横へ寄る量が小さい点, 同じなら相手から離れる側. 前方は向きの変化が小さい点, 真横と後方は移動が短い点
                     tie = math.atan2(dl, ds) if ds > 0 else math.hypot(ds, dl)
-                    key = (-round(abs(l - opponent_l), 2), round(tie, 3))
+                    key = (round(dl, 2), -round(abs(l - opponent_l), 2), round(tie, 3))
                     if best is None or key < best[0]:
                         best = (key, (p[0], p[1], lane.heading(s)))
         if best is not None:
@@ -427,13 +487,14 @@ def points_near(points, xy, radius):
     return bool(np.any(np.hypot(points[:, 0] - xy[0], points[:, 1] - xy[1]) <= radius))
 
 
-def choose_fixed_refuge(lane, robot_xy, opponent_xy, points, ahead, check=None, max_lateral=3.0):
-    """固定の退避点のうち, 前方 ahead[m] 以内かつ出会う地点の手前で check を満たす最も近い点 (x, y, yaw). 横に max_lateral 超は除く"""
+def choose_fixed_refuge(lane, robot_xy, opponent_xy, points, ahead, check=None, max_lateral=3.0, ratio=0.5):
+    """固定の退避点のうち, 前方 ahead[m] 以内かつ出会う地点 (相手との間隔の ratio 倍) の手前で check を満たす最も近い点 (x, y, yaw).
+    横に max_lateral 超は除く"""
     if not points:
         return None
     robot_s, robot_l = lane.project(*robot_xy)
     opponent_s, _ = lane.project(*opponent_xy)
-    limit = min(ahead, (opponent_s - robot_s) / 2.0 - 0.5)
+    limit = min(ahead, (opponent_s - robot_s) * ratio - 0.5)
     pts = np.asarray(points, dtype=float)
     s, lateral = lane.project_many(pts)
     order = np.argsort(s)
