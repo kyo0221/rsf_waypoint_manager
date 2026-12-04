@@ -258,6 +258,63 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
     return best
 
 
+def box_shape(xy, z, cx, cy, radius=0.6, core=0.45, low=(0.35, 0.95), high=1.15, cover=0.2):
+    """(核の点数, 核の最高点, 低い点の数, 真上に高い点が無い低い点の数). 箱形のロボットは低い点の上が空き, 人は脚の上に胴がある"""
+    d = np.hypot(xy[:, 0] - cx, xy[:, 1] - cy)
+    near = d < radius
+    n_core = int((d < core).sum())
+    top = float(z[d < core].max()) if n_core else 0.0
+    pz, pxy = z[near], xy[near]
+    lo, hi = (pz > low[0]) & (pz < low[1]), pz > high
+    n = int(lo.sum())
+    if not n or not hi.any():
+        return n_core, top, n, n
+    dm = np.hypot(pxy[lo, None, 0] - pxy[None, hi, 0], pxy[lo, None, 1] - pxy[None, hi, 1]).min(axis=1)
+    return n_core, top, n, int((dm > cover).sum())
+
+
+class ShapeHistory:
+    """track ごとの形を window[s] の中央値で持つ: (最高点, 上が空いた低い点の数, その割合)"""
+
+    def __init__(self, window=1.0, min_frames=3, min_core=3):
+        self.window, self.min_frames, self.min_core = window, min_frames, min_core
+        self.hist = {}
+
+    def add(self, tid, t, shape):
+        if shape[0] >= self.min_core:
+            self.hist.setdefault(tid, []).append((t, shape[1], shape[2], shape[3]))
+
+    def prune(self, now):
+        for tid in list(self.hist):
+            h = [x for x in self.hist[tid] if x[0] >= now - self.window]
+            if h:
+                self.hist[tid] = h
+            else:
+                del self.hist[tid]
+
+    def get(self, tid):
+        h = self.hist.get(tid)
+        if not h or len(h) < self.min_frames:
+            return None
+        return (float(np.median([x[1] for x in h])), float(np.median([x[3] for x in h])),
+                float(np.median([x[3] / max(x[2], 1) for x in h])))
+
+
+def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
+                      max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1):
+    """背が低く箱形 (shapes.get が (最高点, 上が空いた低い点の数, その割合)) でこちらへ向かう最も近い track. 遠くの対向ロボットを幅に頼らず拾う"""
+    best = None
+    for tr in tracks:
+        shape = shapes.get(tr.id)
+        if shape is None or shape[0] >= max_top or shape[1] < min_uncovered or shape[2] < min_fraction:
+            continue
+        found = find_oncoming(lane, robot_s, [tr], half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
+                              min_travel)
+        if found is not None and (best is None or found.s < best.s):
+            best = found
+    return best
+
+
 def find_leader(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, now=None, max_stale=0.3,
                 min_travel=0.0, max_speed=float('inf')):
     """lane 上で前方 ahead[m], 横 half_width 以内を同じ向きに min_speed 以上で進む最も近い track (追従相手)"""
@@ -701,6 +758,19 @@ def save_zones(path, zones):
            for z in zones]
     with open(os.path.realpath(path), 'w') as f:
         yaml.safe_dump({'zones': out}, f, sort_keys=False, default_flow_style=None, allow_unicode=True)
+
+
+def ranges_file_for(waypoints_file, param=''):
+    """対向の待避を有効にする waypoint 範囲の yaml: param が空なら <name>_wp.yaml に対する <name>_oncoming_ranges.yaml"""
+    if param:
+        return param
+    if waypoints_file.endswith('_wp.yaml'):
+        return waypoints_file[:-len('_wp.yaml')] + '_oncoming_ranges.yaml'
+    return ''
+
+
+def in_index_ranges(index, ranges):
+    return index is not None and any(a <= index <= b for a, b in ranges)
 
 
 def zones_file_for(waypoints_file, param=''):

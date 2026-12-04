@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from rsf_waypoint_manager.yield_logic import (
+    box_shape, find_box_oncoming, in_index_ranges, ShapeHistory,
     cluster_points, find_oncoming, Lane, route_lane, Track, Tracker, YieldStateMachine)
 
 
@@ -1077,3 +1078,46 @@ def test_yield_guard_rejects_refuges_just_before_a_gate():
     assert "('gate'," in body  # 固定の退避点
     assert body.count('gate_just_ahead(') >= 1 and 'usable_free' in body and "why['gate']" in body  # その場の探索
     assert "declare_parameter('refuge_gate_clear'" in src
+
+
+def box_points(top):
+    g = np.mgrid[-0.2:0.21:0.1, -0.25:0.26:0.1].reshape(2, -1).T
+    zs = np.arange(0.4, top + 1e-6, 0.1)
+    return np.repeat(g, len(zs), axis=0), np.tile(zs, len(g))
+
+
+def test_box_shape_robot_has_uncovered_low_points():
+    xy, z = box_points(0.9)
+    core, top, low, uncovered = box_shape(xy, z, 0.0, 0.0)
+    assert core > 3 and top < 1.0 and uncovered == low > 0
+
+
+def test_box_shape_person_low_points_are_covered():
+    xy, z = box_points(1.6)
+    _, _, low, uncovered = box_shape(xy, z, 0.0, 0.0)
+    assert low > 0 and uncovered == 0
+
+
+def test_find_box_oncoming_uses_shape():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    lane = straight_lane()
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5)
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is None
+    shapes.add(tracks[0].id, 0.0, (10, 0.9, 6, 6))
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is not None
+    shapes.add(tracks[0].id, 0.1, (10, 0.9, 6, 0))
+    shapes.add(tracks[0].id, 0.2, (10, 0.9, 6, 0))
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is None
+
+
+def test_find_box_oncoming_ignores_tall_objects():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    shapes.add(tracks[0].id, 0.0, (10, 1.5, 6, 6))
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
+                             min_hits=3, min_ahead=2.5) is None
+
+
+def test_in_index_ranges():
+    assert in_index_ranges(74, [(74, 124)]) and not in_index_ranges(125, [(74, 124)]) and not in_index_ranges(None, [(1, 2)])

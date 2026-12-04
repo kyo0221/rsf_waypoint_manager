@@ -26,7 +26,8 @@ from visualization_msgs.msg import MarkerArray
 from rsf_waypoint_manager.guard_factor import (
     build_factor, EventHold, select_factor, speed_limit_value, to_markers, to_status, yield_specs)
 from rsf_waypoint_manager.yield_logic import (
-    align_angle, backup_distance, blocked_ahead, choose_fixed_refuge, cluster_points, exclude_cones, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
+    align_angle, backup_distance, blocked_ahead, box_shape, choose_fixed_refuge, cluster_points, exclude_cones, find_box_oncoming, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
+    in_index_ranges, ranges_file_for, ShapeHistory,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, meet_ratio, narrow_on_lane, gate_just_ahead, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, update_still_since, YieldStateMachine, zones_file_for)
@@ -68,6 +69,20 @@ class YieldGuard(Node):
         # 水平の広がりがこれ未満の物 (1 人の歩行者) は待避の相手にしない. 参加者は自分からよけ, 小さいロボットには付き添いの人がいる
         self.declare_parameter('oncoming_min_width', 0.55)
         self.declare_parameter('min_hits', 3)
+        self.declare_parameter('oncoming_ranges_file', '')
+        self.declare_parameter('box_enabled', True)
+        self.declare_parameter('box_cloud_topic', '/rsf/hokuyo_cloud2')
+        self.declare_parameter('box_max_ahead', 15.0)
+        self.declare_parameter('box_min_ahead', 4.0)
+        self.declare_parameter('box_max_top', 1.1)
+        self.declare_parameter('box_min_speed', 0.15)
+        self.declare_parameter('box_min_travel', 0.6)
+        self.declare_parameter('box_min_uncovered', 3)
+        self.declare_parameter('box_min_fraction', 0.7)
+        self.declare_parameter('box_window', 1.0)
+        self.declare_parameter('box_min_frames', 3)
+        self.declare_parameter('person_max_fraction', 0.6)
+        self.declare_parameter('person_min_top', 1.25)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
         self.declare_parameter('max_wait', 20.0)
@@ -80,7 +95,7 @@ class YieldGuard(Node):
         self.declare_parameter('stop_no_yield_before', 5.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
         self.declare_parameter('stop_no_yield_after', 5.0)
         self.declare_parameter('stop_pair_no_yield_gap', 20.0)
-        self.declare_parameter('crossing_no_yield_margin', 5.0)
+        self.declare_parameter('crossing_no_yield_margin', 1.0)
         self.declare_parameter('skip_blocked_waypoint', True)
         self.declare_parameter('crossing_margin', 2.0)  # 横断歩道・車道から出てこの距離 [m] までは横断中として退避・飛ばしで止まらない
         self.declare_parameter('slip_backup_speed', 0.2)
@@ -116,8 +131,14 @@ class YieldGuard(Node):
         self.tracker = Tracker(window=2.0, min_span=1.0, cone_max_span=self.get_parameter('cone_max_span').value,
                                cone_max_width=self.get_parameter('cone_max_width').value,
                                # min_speed (0.3 m/s) の対向も oncoming_min_travel (1.5m) 近づくまで履歴を持つ (6 秒)
-                               travel_window=travel_window_for(self.get_parameter('oncoming_min_travel').value,
-                                                               self.get_parameter('min_speed').value))
+                               travel_window=max(
+                                   travel_window_for(self.get_parameter('oncoming_min_travel').value,
+                                                     self.get_parameter('min_speed').value),
+                                   travel_window_for(self.get_parameter('box_min_travel').value,
+                                                     self.get_parameter('box_min_speed').value)))
+        self.shapes = ShapeHistory(self.get_parameter('box_window').value, self.get_parameter('box_min_frames').value)
+        self.raw_cloud = None
+        self._ranges_path, self._ranges = None, []
         self.machine = YieldStateMachine(
             self.get_parameter('clear_time').value, self.get_parameter('max_wait').value,
             self.get_parameter('cooldown').value, confirm_time=self.get_parameter('confirm_time').value)
@@ -149,6 +170,8 @@ class YieldGuard(Node):
         transient = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(
             PointCloud2, '/ground_segmentation/obstacle_points', self.on_cloud, qos_profile_sensor_data)
+        self.create_subscription(PointCloud2, self.get_parameter('box_cloud_topic').value,
+                                 lambda m: setattr(self, 'raw_cloud', m), qos_profile_sensor_data)
         self.create_subscription(String, '/waypoint_navigator/status', self.on_status, transient)
         self.create_subscription(OccupancyGrid, '/map', self.on_map, transient)
         self.local_costmap = None
@@ -274,11 +297,14 @@ class YieldGuard(Node):
             self.crossing_yield, (rx, ry), self.zones(), self.get_parameter('crossing_no_yield_margin').value)
         self.obstacle_xy = xy
         oncoming = find_oncoming(
-            lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids], half,
+            lane, robot_s, [tr for tr in tracks if tr.id not in self.yielded_ids and not self.looks_like_person(tr.id)], half,
             self.get_parameter('oncoming_max_ahead').value,
             self.get_parameter('min_speed').value, self.get_parameter('min_hits').value,
             self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('oncoming_min_travel').value,
             min_width=self.get_parameter('oncoming_min_width').value)
+        box = self.find_box(lane, robot_s, tracks, now)
+        if box is not None and (oncoming is None or box.s < oncoming.s):
+            oncoming = box
         self.oncoming = oncoming
         for tr in odom_tracks:
             if tr.id == self.target_id:
@@ -317,6 +343,68 @@ class YieldGuard(Node):
                 self.target_id = slow.id
                 self.target_last = next(tr for tr in odom_tracks if tr.id == slow.id)
                 self.waiting_for = True
+
+    def looks_like_person(self, tid):
+        shape = self.shapes.get(tid)
+        return (shape is not None and shape[0] >= self.get_parameter('person_min_top').value
+                and shape[2] < self.get_parameter('person_max_fraction').value)
+
+    def yield_active(self):
+        return self.get_parameter('enabled').value or (
+            self.target_index is not None and in_index_ranges(self.target_index - 1, self.oncoming_ranges()))
+
+    def oncoming_ranges(self):
+        path = ranges_file_for(self.get_parameter('waypoints_file').value, self.get_parameter('oncoming_ranges_file').value)
+        if path != self._ranges_path:
+            self._ranges_path, self._ranges = path, []
+            if path and os.path.exists(path):
+                with open(path) as f:
+                    self._ranges = [(int(a), int(b)) for a, b in (yaml.safe_load(f) or {}).get('ranges') or []]
+            self.get_logger().info(f'oncoming yield ranges {self._ranges} from {path}')
+        return self._ranges
+
+    def find_box(self, lane, robot_s, tracks, now):
+        msg = self.raw_cloud
+        if not self.get_parameter('box_enabled').value or msg is None or not self.yield_active():
+            return None
+        try:
+            ox, oy, oyaw = self.lookup('map', msg.header.frame_id)
+            dz = self.buf.lookup_transform('base_footprint', msg.header.frame_id, rclpy.time.Time()).transform.translation.z
+        except Exception:
+            return None
+        if now - rclpy.time.Time.from_msg(msg.header.stamp).nanoseconds * 1e-9 > 0.3:
+            return None
+        ahead = self.get_parameter('box_max_ahead').value
+        half = self.get_parameter('half_width').value
+        min_ahead = self.get_parameter('box_min_ahead').value
+        near_ahead = self.get_parameter('min_ahead').value
+        cand = []
+        for tr in tracks:
+            if now - tr.t > 0.3 or tr.id in self.yielded_ids:
+                continue
+            s, lateral = lane.project(tr.x, tr.y)
+            if near_ahead < s - robot_s <= ahead and abs(lateral) <= half + 0.3:
+                cand.append(tr)
+        self.shapes.prune(now)
+        if not cand:
+            return None
+        pts = point_cloud2.read_points_numpy(msg, field_names=('x', 'y', 'z'), skip_nans=True)
+        c, s_ = math.cos(oyaw), math.sin(oyaw)
+        xy = np.column_stack([ox + c * pts[:, 0] - s_ * pts[:, 1], oy + s_ * pts[:, 0] + c * pts[:, 1]])
+        z = pts[:, 2] + dz
+        keep = (z > 0.2) & (z < 2.5)
+        xy, z = xy[keep], z[keep]
+        for tr in cand:
+            if tr.t != now:
+                continue
+            box = np.abs(xy[:, 0] - tr.x) < 0.6
+            box &= np.abs(xy[:, 1] - tr.y) < 0.6
+            self.shapes.add(tr.id, now, box_shape(xy[box], z[box], tr.x, tr.y))
+        return find_box_oncoming(
+            lane, robot_s, cand, self.shapes, half, ahead, self.get_parameter('box_min_speed').value,
+            self.get_parameter('min_hits').value, min_ahead, now, min_travel=self.get_parameter('box_min_travel').value,
+            min_uncovered=self.get_parameter('box_min_uncovered').value,
+            min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value)
 
     def reset_on_odom_jump(self, now, odom):
         """odom 上のロボット位置が飛んだら (LIO のリセット等) 追跡履歴が静止物を動いて見せるので全て捨てる"""
@@ -427,7 +515,7 @@ class YieldGuard(Node):
                 self.goal_handle = None
             self.goal_done = True
         action = self.machine.step(
-            now, enabled=self.get_parameter('enabled').value, running=self.nav_status == 'running',
+            now, enabled=self.yield_active(), running=self.nav_status == 'running',
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
             oncoming=oncoming_for_machine(
                 self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),
