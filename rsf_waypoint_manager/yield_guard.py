@@ -104,7 +104,7 @@ class YieldGuard(Node):
         # 追従相手から外すコーン形状の上限 (実走のコーンは見える高さの幅 0.45〜0.75m, 人は 1m 以上). 0 以下で無効
         self.declare_parameter('cone_max_span', 0.85)
         self.declare_parameter('cone_max_width', 0.45)
-        self.route, self.stops, self.profiles = [], [], []
+        self.route, self.stops, self.profiles, self.no_skips = [], [], [], []
         path = self.get_parameter('waypoints_file').value
         if path:
             with open(path) as f:
@@ -112,6 +112,7 @@ class YieldGuard(Node):
             self.route = [(float(w['x']), float(w['y'])) for w in waypoints]
             self.stops = [bool(w.get('stop', False)) for w in waypoints]
             self.profiles = [w.get('profile') for w in waypoints]
+            self.no_skips = [bool(w.get('no_skip', False)) for w in waypoints]
         self.tracker = Tracker(window=2.0, min_span=1.0, cone_max_span=self.get_parameter('cone_max_span').value,
                                cone_max_width=self.get_parameter('cone_max_width').value,
                                # min_speed (0.3 m/s) の対向も oncoming_min_travel (1.5m) 近づくまで履歴を持つ (6 秒)
@@ -568,8 +569,8 @@ class YieldGuard(Node):
         """向かっている waypoint (停止点以外) の上に物体があれば, 一時停止して次の waypoint から再開する"""
         k = self.target_index
         if (not self.get_parameter('skip_blocked_waypoint').value or k is None or k >= len(self.route) - 1
-                or k == self.skipped_index or self.nav_status != 'running' or self.machine.state != 'idle'
-                or self.crossing):
+                or k == self.skipped_index or self.no_skips[k] or self.nav_status != 'running'
+                or self.machine.state != 'idle' or self.crossing):
             return
         now = self.get_clock().now().nanoseconds * 1e-9
         # 動いている相手を追従中と, 停止点の手前 20m 以内は飛ばさない. 0.5 秒続けて塞がれていたら飛ばす

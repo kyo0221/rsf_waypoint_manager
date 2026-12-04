@@ -34,6 +34,8 @@ def load_waypoints(path):
                 'define a profile in the profiles file and set "profile"')
         if 'profile' in waypoint:
             loaded['profile'] = str(waypoint['profile'])
+        if waypoint.get('no_skip', False):
+            loaded['no_skip'] = True
         waypoints.append(loaded)
     return waypoints
 

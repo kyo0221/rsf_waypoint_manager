@@ -728,149 +728,178 @@ waypoints:
   yaw: 3.045
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 437.269
   y: -62.337
   yaw: 3.074
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 427.291
   y: -61.781
   yaw: 2.998
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 417.349
   y: -61.025
   yaw: 2.991
   radius: 0.87
   stop: false
+  no_skip: true
 - x: 415.416
   y: -60.531
   yaw: 2.679
   radius: 0.87
   stop: false
+  no_skip: true
 - x: 413.78
   y: -58.932
   yaw: 2.009
   radius: 0.87
   stop: false
+  no_skip: true
 - x: 413.583
   y: -53.285
   yaw: 1.504
   radius: 1.33
   stop: false
+  no_skip: true
   profile: road_edge_keep_following
 - x: 414.4830017089844
   y: -44.92499923706055
   yaw: 1.3552835762191378
   radius: 0.9448176574707006
   stop: false
+  no_skip: true
 - x: 415.1751708984375
   y: -39.80924606323242
   yaw: -0.016586076514065413
   radius: 1.048989410400388
   stop: false
+  no_skip: true
 - x: 420.5091857910156
   y: -40.11644744873047
   yaw: -0.06228125118704605
   radius: 0.8301669311523412
   stop: false
+  no_skip: true
 - x: 428.945556640625
   y: -40.73271179199219
   yaw: 0.04299999990711735
   radius: 1.1015110778808577
   stop: false
+  no_skip: true
 - x: 432.277
   y: -39.083
   yaw: 0.546
   radius: 0.87
   stop: false
+  no_skip: true
 - x: 435.8602600097656
   y: -35.97698211669922
   yaw: 1.146000004515521
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 436.6268005371094
   y: -30.542348861694336
   yaw: 1.5200000169278283
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 437.055
   y: -20.607
   yaw: 1.471
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 438.106
   y: -10.668
   yaw: 1.478
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 438.997
   y: -0.723
   yaw: 1.517
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 439.732
   y: 9.244
   yaw: 1.46
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 440.8187561035156
   y: 19.070985794067383
   yaw: 1.460999916125825
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 441.58538818359375
   y: 29.20241928100586
   yaw: 1.473000055252337
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 442.1213684082031
   y: 39.20606994628906
   yaw: 1.463999925195148
   radius: 1.33
   stop: false
+  no_skip: true
 - x: 443.152
   y: 44.557
   yaw: 0.857
   radius: 0.87
   stop: false
+  no_skip: true
   profile: road_edge_keep
 - x: 445.218
   y: 45.333
   yaw: 0.017
   radius: 1.3
   stop: false
+  no_skip: true
 - x: 447.329
   y: 45.088
   yaw: -0.12
   radius: 1.3
   stop: false
+  no_skip: true
 - x: 457.299
   y: 44.42
   yaw: -0.075
   radius: 2.0
   stop: false
+  no_skip: true
 - x: 467.268
   y: 43.645
   yaw: -0.099
   radius: 2.0
   stop: false
+  no_skip: true
 - x: 477.229
   y: 42.899
   yaw: -0.102
   radius: 2.0
   stop: false
+  no_skip: true
 - x: 485.345
   y: 42.5
   yaw: 0.271
   radius: 1.3
   stop: false
+  no_skip: true
   profile: road_edge_keep
 - x: 486.651
   y: 43.698
   yaw: 1.112
   radius: 1.3
   stop: false
+  no_skip: true
 - x: 487.176
   y: 53.627
   yaw: 1.474

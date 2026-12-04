@@ -117,3 +117,8 @@ def test_return_s3_wp188_to_199_uses_poles_profile_like_outbound():
     for k in range(189, 200):
         assert profile_at(w, k) == 'road_edge_keep_poles'
     assert profile_at(w, 200) == 'following'
+
+
+def test_wp140_to_168_are_not_skipped_when_blocked():
+    w = load()
+    assert [k for k, x in enumerate(w) if x.get('no_skip')] == list(range(140, 169))

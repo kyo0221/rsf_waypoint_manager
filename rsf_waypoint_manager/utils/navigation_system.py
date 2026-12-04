@@ -240,7 +240,8 @@ class WaypointSystem:
 
     def can_give_up(self, index, count):
         return (self.max_failures > 0 and count >= self.max_failures and
-                not self.waypoints[index]['stop'] and index < len(self.waypoints) - 1)
+                not self.waypoints[index]['stop'] and not self.waypoints[index].get('no_skip', False)
+                and index < len(self.waypoints) - 1)
 
     def reached(self, index):
         position = self.robot_position()
