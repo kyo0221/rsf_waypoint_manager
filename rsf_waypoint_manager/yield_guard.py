@@ -81,7 +81,7 @@ class YieldGuard(Node):
         self.declare_parameter('box_min_fraction', 0.7)
         self.declare_parameter('box_window', 1.0)
         self.declare_parameter('box_min_frames', 3)
-        self.declare_parameter('box_average_age', 2.0)
+        self.declare_parameter('box_average_age', 1.0)
         self.declare_parameter('box_half_width', 1.6)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
