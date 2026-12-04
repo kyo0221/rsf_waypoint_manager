@@ -90,7 +90,7 @@ class YieldGuard(Node):
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.3)
         self.declare_parameter('confirm_gap', 0.3)
-        self.declare_parameter('crossing_exit_window', 3.0)
+        self.declare_parameter('crossing_exit_window', 5.0)
         self.declare_parameter('crossing_exit_min_dist', 6.0)
         self.declare_parameter('max_wait', 20.0)
         self.declare_parameter('cooldown', 5.0)
@@ -115,7 +115,7 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_robot_speed', 0.8)
         self.declare_parameter('retreat_only_narrow', True)
         # 待機中に相手がこの秒数止まったまま (道を譲っている) なら, こちらが先に行く
-        self.declare_parameter('give_way_still_time', 4.0)
+        self.declare_parameter('give_way_still_time', 8.0)
         self._refuge_points_path, self._refuge_points, self._refuge_points_zones = None, [], None
         # 退避禁止の範囲 (横断歩道と道路端の間の車道). 空なら waypoints_file の <name>_wp.yaml に対する <name>_no_refuge_zones.yaml
         self.declare_parameter('no_refuge_zones_file', '')

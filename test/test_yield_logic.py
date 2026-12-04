@@ -976,7 +976,7 @@ def test_yield_guard_uses_speed_ratio_and_goes_first_when_opponent_stops():
     import os
     src = open(os.path.join(os.path.dirname(__file__), '..', 'rsf_waypoint_manager', 'yield_guard.py')).read()
     assert "declare_parameter('refuge_robot_speed', 0.8)" in src
-    assert "declare_parameter('give_way_still_time', 4.0)" in src
+    assert "declare_parameter('give_way_still_time', 8.0)" in src
     assert src.count('ratio=ratio') == 2  # 固定の退避点とその場の探索の両方
     assert 'update_still_since(' in src
 
