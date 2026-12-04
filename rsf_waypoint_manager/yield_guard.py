@@ -83,10 +83,12 @@ class YieldGuard(Node):
         self.declare_parameter('box_window', 1.0)
         self.declare_parameter('box_min_frames', 3)
         self.declare_parameter('box_average_age', 1.0)
+        self.declare_parameter('box_peak_veto', 1.4)
         self.declare_parameter('box_half_width', 1.6)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
         self.declare_parameter('wait_while_aligning', True)
+        self.declare_parameter('refuge_arrive_dist', 0.35)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.3)
         self.declare_parameter('confirm_gap', 0.3)
@@ -173,6 +175,7 @@ class YieldGuard(Node):
         self.static = None
         self.goal_handle = None
         self.goal_done = False
+        self.early_arrival = False
         self.refuge, self.refuge_retries, self.refuge_sent = None, 0, 0.0
         self.map_tracks = []
         self.buf = Buffer()
@@ -423,7 +426,8 @@ class YieldGuard(Node):
             self.get_parameter('min_hits').value, min_ahead, now, min_travel=self.get_parameter('box_min_travel').value,
             min_uncovered=self.get_parameter('box_min_uncovered').value,
             min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value,
-            avg_min_age=self.get_parameter('box_average_age').value, min_top=self.get_parameter('box_min_top').value)
+            avg_min_age=self.get_parameter('box_average_age').value, min_top=self.get_parameter('box_min_top').value,
+            peak_veto=self.get_parameter('box_peak_veto').value)
 
     def reset_on_odom_jump(self, now, odom):
         """odom 上のロボット位置が飛んだら (LIO のリセット等) 追跡履歴が静止物を動いて見せるので全て捨てる"""
@@ -533,6 +537,13 @@ class YieldGuard(Node):
                 self.goal_handle.cancel_goal_async()
                 self.goal_handle = None
             self.goal_done = True
+        if (self.machine.state == 'moving' and not self.goal_done and self.goal_handle is not None
+                and not self.early_arrival and self.refuge is not None and self.robot_xy is not None
+                and math.hypot(self.robot_xy[0] - self.refuge[0], self.robot_xy[1] - self.refuge[1])
+                < self.get_parameter('refuge_arrive_dist').value):
+            self.early_arrival = True
+            self.get_logger().info('close to refuge, stopping there')
+            self.goal_handle.cancel_goal_async()
         action = self.machine.step(
             now, enabled=self.yield_active(), running=self.nav_status == 'running',
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
@@ -1015,6 +1026,7 @@ class YieldGuard(Node):
     def send_refuge(self):
         refuge = self.refuge
         self.refuge_sent = self.get_clock().now().nanoseconds * 1e-9
+        self.early_arrival = False
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
         goal.pose.header.frame_id = 'map'
@@ -1034,6 +1046,10 @@ class YieldGuard(Node):
     def on_goal_result(self, future):
         self.goal_handle = None
         elapsed = self.get_clock().now().nanoseconds * 1e-9 - self.refuge_sent
+        if self.early_arrival:
+            self.early_arrival = False
+            self.goal_done = self.machine.state != 'moving' or not self.align_heading() or self.get_parameter('wait_while_aligning').value
+            return
         if self.machine.state == 'moving' and should_resend_refuge(
                 future.result().status, elapsed, self.refuge_retries, canceled_by_us=False):
             self.refuge_retries += 1

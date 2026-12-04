@@ -1180,3 +1180,13 @@ def test_just_left_zone():
     assert just_left_zone((3.0, 1.0), zones, 3.0)
     assert not just_left_zone((1.0, 1.0), zones, 3.0)
     assert not just_left_zone((9.0, 1.0), zones, 3.0)
+
+
+def test_find_box_oncoming_vetoes_brief_tall_view():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    for t, top in ((0.0, 0.6), (0.1, 0.6), (0.2, 1.5)):
+        shapes.add(tracks[0].id, t, (10, top, 6, 6))
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5)
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, **kw) is not None
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, peak_veto=1.4, **kw) is None

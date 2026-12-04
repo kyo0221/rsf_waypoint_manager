@@ -274,7 +274,7 @@ def box_shape(xy, z, cx, cy, radius=0.6, core=0.45, low=(0.35, 0.95), high=1.15,
 
 
 class ShapeHistory:
-    """track ごとの形を window[s] の中央値で持つ: (最高点, 上が空いた低い点の数, その割合)"""
+    """track ごとの形を window[s] の中央値で持つ: (最高点, 上が空いた低い点の数, その割合, 最高点の最大)"""
 
     def __init__(self, window=1.0, min_frames=3, min_core=3):
         self.window, self.min_frames, self.min_core = window, min_frames, min_core
@@ -297,17 +297,17 @@ class ShapeHistory:
         if not h or len(h) < self.min_frames:
             return None
         return (float(np.median([x[1] for x in h])), float(np.median([x[3] for x in h])),
-                float(np.median([x[3] / max(x[2], 1) for x in h])))
+                float(np.median([x[3] / max(x[2], 1) for x in h])), float(max(x[1] for x in h)))
 
 
 def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
                       max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1,
-                      avg_min_age=0.0, min_top=0.0):
+                      avg_min_age=0.0, min_top=0.0, peak_veto=float('inf')):
     """背が低く箱形 (shapes.get が (最高点, 上が空いた低い点の数, その割合)) でこちらへ向かう最も近い track. 遠くの対向ロボットを幅に頼らず拾う"""
     best = None
     for tr in tracks:
         shape = shapes.get(tr.id)
-        if shape is None or not min_top <= shape[0] < max_top or shape[1] < min_uncovered or shape[2] < min_fraction:
+        if shape is None or not min_top <= shape[0] < max_top or shape[1] < min_uncovered or shape[2] < min_fraction or shape[3] >= peak_veto:
             continue
         found = find_oncoming(lane, robot_s, [tr], half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
                               min_travel)
