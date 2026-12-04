@@ -1121,3 +1121,13 @@ def test_find_box_oncoming_ignores_tall_objects():
 
 def test_in_index_ranges():
     assert in_index_ranges(74, [(74, 124)]) and not in_index_ranges(125, [(74, 124)]) and not in_index_ranges(None, [(1, 2)])
+
+
+def test_find_box_oncoming_uses_average_when_fit_fails():
+    lane = straight_lane()
+    tr = Track(0, 12.0, 0.2, t=3.0, hits=20, reliable=False, trail=[(0.0, 15.0, 0.2), (3.0, 12.0, 0.2)], origin=(15.0, 0.2))
+    shapes = ShapeHistory(window=10.0, min_frames=1)
+    shapes.add(0, 3.0, (10, 0.9, 6, 6))
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5, now=3.0, min_travel=0.6)
+    assert find_box_oncoming(lane, 2.0, [tr], shapes, **kw) is None
+    assert find_box_oncoming(lane, 2.0, [tr], shapes, avg_min_age=2.0, **kw) is not None

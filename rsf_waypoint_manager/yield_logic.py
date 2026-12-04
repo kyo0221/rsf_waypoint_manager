@@ -301,7 +301,8 @@ class ShapeHistory:
 
 
 def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
-                      max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1):
+                      max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1,
+                      avg_min_age=0.0):
     """背が低く箱形 (shapes.get が (最高点, 上が空いた低い点の数, その割合)) でこちらへ向かう最も近い track. 遠くの対向ロボットを幅に頼らず拾う"""
     best = None
     for tr in tracks:
@@ -310,9 +311,31 @@ def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_spee
             continue
         found = find_oncoming(lane, robot_s, [tr], half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
                               min_travel)
+        if found is None and not tr.reliable and avg_min_age > 0.0:
+            found = approaching_on_average(lane, robot_s, tr, half_width, ahead, min_speed, min_hits, min_ahead, now,
+                                           max_stale, min_travel, avg_min_age)
         if found is not None and (best is None or found.s < best.s):
             best = found
     return best
+
+
+def approaching_on_average(lane, robot_s, tr, half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
+                           min_travel, min_age):
+    """速度の当てはめが崩れた track でも, trail の始点から min_age[s] 以上の平均でこちらへ近づいていれば返す"""
+    if tr.hits < min_hits or not tr.trail or tr.origin is None or (now is not None and now - tr.t > max_stale):
+        return None
+    age = tr.t - tr.trail[0][0]
+    if age < min_age:
+        return None
+    s, lateral = lane.project(tr.x, tr.y)
+    if not max(min_ahead, 0.0) < s - robot_s <= ahead or abs(lateral) > half_width:
+        return None
+    h = lane.heading(s)
+    travel = -((tr.x - tr.origin[0]) * math.cos(h) + (tr.y - tr.origin[1]) * math.sin(h))
+    if travel < min_travel or travel / age < min_speed:
+        return None
+    tr.s = s
+    return tr
 
 
 def find_leader(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, now=None, max_stale=0.3,

@@ -81,6 +81,8 @@ class YieldGuard(Node):
         self.declare_parameter('box_min_fraction', 0.7)
         self.declare_parameter('box_window', 1.0)
         self.declare_parameter('box_min_frames', 3)
+        self.declare_parameter('box_average_age', 2.0)
+        self.declare_parameter('box_half_width', 1.6)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
         self.declare_parameter('wait_while_aligning', True)
@@ -93,7 +95,7 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_lateral', [0.5, 2.0])  # 0.5 からにしてレーン内の小さな寄りも使う (ポールの間など)
         self.declare_parameter('refuge_gate_clear', 2.0)  # 門の手前この距離 [m] 以内は退避点にしない (門を抜けた相手が門の中で止まる)
         self.declare_parameter('refuge_step', 0.5)
-        self.declare_parameter('stop_no_yield_before', 5.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
+        self.declare_parameter('stop_no_yield_before', 10.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
         self.declare_parameter('stop_no_yield_after', 5.0)
         self.declare_parameter('stop_pair_no_yield_gap', 20.0)
         self.declare_parameter('crossing_no_yield_margin', 1.0)
@@ -377,6 +379,7 @@ class YieldGuard(Node):
             return None
         ahead = self.get_parameter('box_max_ahead').value
         half = self.get_parameter('half_width').value
+        box_half = self.get_parameter('box_half_width').value
         min_ahead = self.get_parameter('box_min_ahead').value
         near_ahead = self.get_parameter('min_ahead').value
         cand = []
@@ -384,7 +387,7 @@ class YieldGuard(Node):
             if now - tr.t > 0.3 or tr.id in self.yielded_ids:
                 continue
             s, lateral = lane.project(tr.x, tr.y)
-            if near_ahead < s - robot_s <= ahead and abs(lateral) <= half + 0.3:
+            if near_ahead < s - robot_s <= ahead and abs(lateral) <= max(half, box_half) + 0.3:
                 cand.append(tr)
         self.shapes.prune(now)
         if not cand:
@@ -402,10 +405,11 @@ class YieldGuard(Node):
             box &= np.abs(xy[:, 1] - tr.y) < 0.6
             self.shapes.add(tr.id, now, box_shape(xy[box], z[box], tr.x, tr.y))
         return find_box_oncoming(
-            lane, robot_s, cand, self.shapes, half, ahead, self.get_parameter('box_min_speed').value,
+            lane, robot_s, cand, self.shapes, box_half, ahead, self.get_parameter('box_min_speed').value,
             self.get_parameter('min_hits').value, min_ahead, now, min_travel=self.get_parameter('box_min_travel').value,
             min_uncovered=self.get_parameter('box_min_uncovered').value,
-            min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value)
+            min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value,
+            avg_min_age=self.get_parameter('box_average_age').value)
 
     def reset_on_odom_jump(self, now, odom):
         """odom 上のロボット位置が飛んだら (LIO のリセット等) 追跡履歴が静止物を動いて見せるので全て捨てる"""
