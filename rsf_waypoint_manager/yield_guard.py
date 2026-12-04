@@ -87,6 +87,7 @@ class YieldGuard(Node):
         self.declare_parameter('box_half_width', 1.6)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
+        self.declare_parameter('person_peak_top', 1.4)
         self.declare_parameter('wait_while_aligning', True)
         self.declare_parameter('refuge_arrive_dist', 0.35)
         self.declare_parameter('clear_time', 3.0)
@@ -176,6 +177,7 @@ class YieldGuard(Node):
         self.goal_handle = None
         self.goal_done = False
         self.early_arrival = False
+        self.oncoming_rule = ''
         self.refuge, self.refuge_retries, self.refuge_sent = None, 0, 0.0
         self.map_tracks = []
         self.buf = Buffer()
@@ -317,8 +319,9 @@ class YieldGuard(Node):
             self.get_parameter('min_ahead').value, now, min_travel=self.get_parameter('oncoming_min_travel').value,
             min_width=self.get_parameter('oncoming_min_width').value)
         box = self.find_box(lane, robot_s, tracks, now)
+        self.oncoming_rule = 'width'
         if box is not None and (oncoming is None or box.s < oncoming.s):
-            oncoming = box
+            oncoming, self.oncoming_rule = box, 'box'
         self.oncoming = oncoming
         for tr in odom_tracks:
             if tr.id == self.target_id:
@@ -360,8 +363,8 @@ class YieldGuard(Node):
 
     def looks_like_person(self, tid):
         shape = self.shapes.get(tid)
-        return (shape is not None and shape[0] >= self.get_parameter('person_min_top').value
-                and shape[2] < self.get_parameter('person_max_fraction').value)
+        return shape is not None and (shape[3] >= self.get_parameter('person_peak_top').value or (
+            shape[0] >= self.get_parameter('person_min_top').value and shape[2] < self.get_parameter('person_max_fraction').value))
 
     def close_after_crossing(self):
         if self.oncoming is None or self.robot_s is None:
@@ -562,7 +565,7 @@ class YieldGuard(Node):
             self.target_id = self.oncoming.id
             self.target_last = None
             self.yielded_ids.add(self.oncoming.id)
-            self.get_logger().info(f'oncoming object at {self.oncoming.s - self.robot_s:.1f} m, yielding')
+            self.get_logger().info(f'oncoming object at {self.oncoming.s - self.robot_s:.1f} m ({self.oncoming_rule}), yielding')
             self.pause_cli.call_async(Trigger.Request())
         elif action == 'goto':
             self.goto_refuge()
