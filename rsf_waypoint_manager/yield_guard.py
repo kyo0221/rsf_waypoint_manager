@@ -69,7 +69,7 @@ class YieldGuard(Node):
         # 水平の広がりがこれ未満の物 (1 人の歩行者) は待避の相手にしない. 参加者は自分からよけ, 小さいロボットには付き添いの人がいる
         self.declare_parameter('oncoming_min_width', 0.55)
         self.declare_parameter('min_hits', 3)
-        self.declare_parameter('oncoming_ranges_file', '')
+        self.declare_parameter('no_yield_ranges_file', '')
         self.declare_parameter('box_enabled', True)
         self.declare_parameter('box_cloud_topic', '/rsf/hokuyo_cloud2')
         self.declare_parameter('box_max_ahead', 15.0)
@@ -373,17 +373,17 @@ class YieldGuard(Node):
                 and just_left_zone(self.robot_xy, self.zones(), self.get_parameter('crossing_exit_window').value))
 
     def yield_active(self):
-        return self.get_parameter('enabled').value or (
-            self.target_index is not None and in_index_ranges(self.target_index - 1, self.oncoming_ranges()))
+        return self.get_parameter('enabled').value and not (
+            self.target_index is not None and in_index_ranges(self.target_index - 1, self.no_yield_ranges()))
 
-    def oncoming_ranges(self):
-        path = ranges_file_for(self.get_parameter('waypoints_file').value, self.get_parameter('oncoming_ranges_file').value)
+    def no_yield_ranges(self):
+        path = ranges_file_for(self.get_parameter('waypoints_file').value, self.get_parameter('no_yield_ranges_file').value)
         if path != self._ranges_path:
             self._ranges_path, self._ranges = path, []
             if path and os.path.exists(path):
                 with open(path) as f:
                     self._ranges = [(int(a), int(b)) for a, b in (yaml.safe_load(f) or {}).get('ranges') or []]
-            self.get_logger().info(f'oncoming yield ranges {self._ranges} from {path}')
+            self.get_logger().info(f'no yield ranges {self._ranges} from {path}')
         return self._ranges
 
     def find_box(self, lane, robot_s, tracks, now):

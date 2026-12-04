@@ -821,11 +821,11 @@ def save_zones(path, zones):
 
 
 def ranges_file_for(waypoints_file, param=''):
-    """対向の待避を有効にする waypoint 範囲の yaml: param が空なら <name>_wp.yaml に対する <name>_oncoming_ranges.yaml"""
+    """対向の待避をしない waypoint 区間の yaml: param が空なら <name>_wp.yaml に対する <name>_no_yield_ranges.yaml"""
     if param:
         return param
     if waypoints_file.endswith('_wp.yaml'):
-        return waypoints_file[:-len('_wp.yaml')] + '_oncoming_ranges.yaml'
+        return waypoints_file[:-len('_wp.yaml')] + '_no_yield_ranges.yaml'
     return ''
 
 
