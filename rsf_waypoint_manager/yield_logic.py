@@ -519,6 +519,23 @@ def narrow_on_lane(lane, s0, s1, robot_l, cost, span=1.2, min_free=0.8, step=0.2
     return False
 
 
+def moving_points(tracks, min_travel=0.5, min_speed=0.3):
+    """歩いている track の位置 [(x, y)]: trail の始点から min_travel[m] 以上動いたか, 速度が min_speed[m/s] 以上"""
+    return [(tr.x, tr.y) for tr in tracks
+            if (tr.origin is not None and math.hypot(tr.x - tr.origin[0], tr.y - tr.origin[1]) >= min_travel)
+            or (tr.reliable and math.hypot(tr.vx, tr.vy) >= min_speed)]
+
+
+def without_points(cost, points, radius=0.6):
+    """points の radius[m] 以内を空き (0) とみなす cost"""
+    def masked(x, y):
+        for px, py in points:
+            if (x - px) ** 2 + (y - py) ** 2 <= radius * radius:
+                return 0
+        return cost(x, y)
+    return masked
+
+
 def gate_just_ahead(lane, s, robot_l, cost, clear=2.0):
     """レーン上の位置 s から前 (相手の来る向き) clear[m] 以内に門などの狭い所があれば True.
     門のすぐ手前で待つと, 門を抜けた相手がロボットの手前 (門の中) で止まり, 互いに進めなくなる"""

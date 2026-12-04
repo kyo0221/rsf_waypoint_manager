@@ -1131,3 +1131,13 @@ def test_find_box_oncoming_uses_average_when_fit_fails():
     kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5, now=3.0, min_travel=0.6)
     assert find_box_oncoming(lane, 2.0, [tr], shapes, **kw) is None
     assert find_box_oncoming(lane, 2.0, [tr], shapes, avg_min_age=2.0, **kw) is not None
+
+
+def test_moving_points_and_mask():
+    from rsf_waypoint_manager.yield_logic import moving_points, without_points, Track
+    walk = Track(0, 2.0, 0.0, t=0.0, history=[], trail=[], origin=(1.0, 0.0))
+    still = Track(1, 5.0, 0.0, t=0.0, history=[], trail=[], origin=(5.0, 0.0))
+    pts = moving_points([walk, still])
+    assert pts == [(2.0, 0.0)]
+    cost = without_points(lambda x, y: 100, pts)
+    assert cost(2.3, 0.0) == 0 and cost(5.0, 0.0) == 100

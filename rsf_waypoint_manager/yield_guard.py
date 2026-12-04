@@ -29,7 +29,7 @@ from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, box_shape, choose_fixed_refuge, cluster_points, exclude_cones, find_box_oncoming, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     in_index_ranges, ranges_file_for, ShapeHistory,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, meet_ratio, narrow_on_lane, gate_just_ahead, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
-    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, static_hits, track_motion, Tracker,
+    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, moving_points, without_points, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, update_still_since, YieldStateMachine, zones_file_for)
 
 
@@ -109,6 +109,7 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_fixed_ahead', 5.0)
         # 出会う地点 = 相手との間隔 x ロボットの速さ / (ロボットの速さ + 相手の速さ). 速い相手ほど手前の退避先を選ぶ
         self.declare_parameter('refuge_robot_speed', 0.8)
+        self.declare_parameter('retreat_only_narrow', True)
         # 待機中に相手がこの秒数止まったまま (道を譲っている) なら, こちらが先に行く
         self.declare_parameter('give_way_still_time', 4.0)
         self._refuge_points_path, self._refuge_points, self._refuge_points_zones = None, [], None
@@ -168,6 +169,7 @@ class YieldGuard(Node):
         self.goal_handle = None
         self.goal_done = False
         self.refuge, self.refuge_retries, self.refuge_sent = None, 0, 0.0
+        self.map_tracks = []
         self.buf = Buffer()
         TransformListener(self.buf, self)
         transient = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -291,6 +293,7 @@ class YieldGuard(Node):
             odom_map[0] + c * xy[:, 0] - s * xy[:, 1], odom_map[1] + s * xy[:, 0] + c * xy[:, 1]])
         odom_tracks = self.tracker.update(now, cluster_points(xy_odom, z=z))
         tracks = tracks_in_frame(odom_tracks, *map_odom)
+        self.map_tracks = tracks
         self.lane, self.robot_s, self.robot_xy = lane, robot_s, (rx, ry)
         crossing = update_crossing(self.crossing, (rx, ry), self.zones(), self.get_parameter('crossing_margin').value)
         if crossing != self.crossing:
@@ -899,13 +902,19 @@ class YieldGuard(Node):
         source = 'fixed'
         # 車道側へははみ出さない: ロボットから見て歩行者側 (keepout の帯がある側) だけを探す
         side = self.pedestrian_side(lane)
+        need_back = True
+        if self.get_parameter('retreat_only_narrow').value:
+            static = without_points(cost, moving_points(self.map_tracks), 1.0)
+            need_back = narrow_on_lane(lane, robot_s, lane.project(*self.decision_xy)[0], robot_l, static)
         if refuge is None and side is not None:
             refuge = find_refuge(
                 lane, self.robot_xy, self.decision_xy, free=usable_free, path_clear=path_clear,
                 ahead=self.get_parameter('refuge_ahead').value, lateral=tuple(self.get_parameter('refuge_lateral').value),
                 step=self.get_parameter('refuge_step').value, sides=(side,),
-                behind=self.get_parameter('refuge_behind').value, ratio=ratio, narrow=narrow)
+                behind=self.get_parameter('refuge_behind').value if need_back else 0.0, ratio=ratio, narrow=narrow)
             source = 'search'
+        if refuge is None and not need_back:
+            return None, 'place', why, side
         if refuge is None:
             # ポールの間などを抜けて相手が横を通れる所まで 2-5m 後ろへ下がる (歩行者側を優先, 出口の確認はしない)
             lats = (side * 1.0, side * 1.5, side * 0.5, 0.0) if side is not None else (0.0,)
