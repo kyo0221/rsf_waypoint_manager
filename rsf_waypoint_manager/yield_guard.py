@@ -29,7 +29,7 @@ from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, box_shape, choose_fixed_refuge, cluster_points, exclude_cones, find_box_oncoming, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
     in_index_ranges, ranges_file_for, ShapeHistory,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, meet_ratio, narrow_on_lane, gate_just_ahead, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
-    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, moving_points, without_points, static_hits, track_motion, Tracker,
+    oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, moving_points, without_points, only_static, just_left_zone, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, update_still_since, YieldStateMachine, zones_file_for)
 
 
@@ -88,8 +88,10 @@ class YieldGuard(Node):
         self.declare_parameter('person_min_top', 1.25)
         self.declare_parameter('wait_while_aligning', True)
         self.declare_parameter('clear_time', 3.0)
-        self.declare_parameter('confirm_time', 0.5)
+        self.declare_parameter('confirm_time', 0.3)
         self.declare_parameter('confirm_gap', 0.3)
+        self.declare_parameter('crossing_exit_window', 3.0)
+        self.declare_parameter('crossing_exit_min_dist', 6.0)
         self.declare_parameter('max_wait', 20.0)
         self.declare_parameter('cooldown', 5.0)
         # その場の探索: 前方斜め前 (前方 refuge_ahead[m] まで, 左右 refuge_lateral[m]) を refuge_step 刻み
@@ -358,6 +360,12 @@ class YieldGuard(Node):
         return (shape is not None and shape[0] >= self.get_parameter('person_min_top').value
                 and shape[2] < self.get_parameter('person_max_fraction').value)
 
+    def close_after_crossing(self):
+        if self.oncoming is None or self.robot_s is None:
+            return False
+        return (self.oncoming.s - self.robot_s < self.get_parameter('crossing_exit_min_dist').value
+                and just_left_zone(self.robot_xy, self.zones(), self.get_parameter('crossing_exit_window').value))
+
     def yield_active(self):
         return self.get_parameter('enabled').value or (
             self.target_index is not None and in_index_ranges(self.target_index - 1, self.oncoming_ranges()))
@@ -530,7 +538,7 @@ class YieldGuard(Node):
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
             oncoming=oncoming_for_machine(
                 self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),
-                self.crossing_yield or near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
+                self.crossing_yield or self.close_after_crossing() or near_stop_point(self.route, self.stops, self.target_index, self.robot_xy,
                                                        self.get_parameter('stop_no_yield_before').value,
                                                        self.get_parameter('stop_no_yield_after').value,
                                                        self.get_parameter('stop_pair_no_yield_gap').value)),
@@ -907,7 +915,7 @@ class YieldGuard(Node):
         side = self.pedestrian_side(lane)
         need_back = True
         if self.get_parameter('retreat_only_narrow').value:
-            static = without_points(cost, moving_points(self.map_tracks), 1.0)
+            static = only_static(cost, *self.static) if self.static is not None else without_points(cost, moving_points(self.map_tracks), 1.0)
             need_back = narrow_on_lane(lane, robot_s, lane.project(*self.decision_xy)[0], robot_l, static)
         if refuge is None and side is not None:
             refuge = find_refuge(

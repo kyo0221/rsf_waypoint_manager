@@ -1161,3 +1161,22 @@ def test_find_box_oncoming_ignores_very_low_objects():
     shapes.add(tracks[0].id, 0.0, (10, 0.5, 6, 6))
     assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
                              min_hits=3, min_ahead=2.5, min_top=0.6) is None
+
+
+def test_only_static_ignores_cells_off_the_map():
+    from types import SimpleNamespace
+    import numpy as np
+    from rsf_waypoint_manager.yield_logic import only_static
+    info = SimpleNamespace(origin=SimpleNamespace(position=SimpleNamespace(x=0.0, y=0.0)), resolution=1.0, width=3, height=3)
+    mask = np.zeros((3, 3), dtype=bool)
+    mask[1, 1] = True
+    cost = only_static(lambda x, y: 100, info, mask)
+    assert cost(1.5, 1.5) == 100 and cost(0.5, 0.5) == 0 and cost(9.0, 9.0) == 0
+
+
+def test_just_left_zone():
+    from rsf_waypoint_manager.yield_logic import just_left_zone
+    zones = [{'points': [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]}]
+    assert just_left_zone((3.0, 1.0), zones, 3.0)
+    assert not just_left_zone((1.0, 1.0), zones, 3.0)
+    assert not just_left_zone((9.0, 1.0), zones, 3.0)

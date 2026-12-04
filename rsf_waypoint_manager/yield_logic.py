@@ -540,6 +540,17 @@ def without_points(cost, points, radius=0.6):
     return masked
 
 
+def only_static(cost, info, mask):
+    """静的マスク (地図の占有を広げたもの) の外を空き (0) とみなす cost. 人などの地図に無い物体で門と判定しない"""
+    def masked(x, y):
+        i = int(math.floor((x - info.origin.position.x) / info.resolution))
+        j = int(math.floor((y - info.origin.position.y) / info.resolution))
+        if 0 <= i < info.width and 0 <= j < info.height and mask[j, i]:
+            return cost(x, y)
+        return 0
+    return masked
+
+
 def gate_just_ahead(lane, s, robot_l, cost, clear=2.0):
     """レーン上の位置 s から前 (相手の来る向き) clear[m] 以内に門などの狭い所があれば True.
     門のすぐ手前で待つと, 門を抜けた相手がロボットの手前 (門の中) で止まり, 互いに進めなくなる"""
@@ -764,6 +775,11 @@ def update_crossing(crossing, p, zones, margin):
     if in_zones(p, zones):
         return True
     return crossing and any(distance_to_polygon(p, z['points']) <= margin for z in zones)
+
+
+def just_left_zone(p, zones, window):
+    """範囲 (横断歩道など) の外で, 範囲から window[m] 以内にいる"""
+    return p is not None and not in_zones(p, zones) and any(distance_to_polygon(p, z['points']) <= window for z in zones)
 
 
 def segment_hits_zones(a, b, zones, step=0.1, allow_exit=False):
