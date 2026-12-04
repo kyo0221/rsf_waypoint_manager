@@ -7,7 +7,7 @@ waypoints:
   profile: wide_road
 - x: 9.860809326171875
   y: 4.187224388122559
-  yaw: 3.0679999949206653
+  yaw: 3.0679999874952806
   radius: 2.0
   stop: false
 - x: 4.87
@@ -460,9 +460,9 @@ waypoints:
   yaw: 0.01686700273530005
   radius: 0.8499999999999943
   stop: true
-- x: 305.145
-  y: 192.429
-  yaw: 0.035112335800462524
+- x: 305.1233825683594
+  y: 192.4093475341797
+  yaw: 0.03511233789192423
   radius: 1.3
   stop: false
   profile: wide_road
@@ -1041,9 +1041,9 @@ waypoints:
   yaw: -3.0100000566595755
   radius: 0.85
   stop: true
-- x: 304.985
-  y: 194.32
-  yaw: -2.912
+- x: 305.6739196777344
+  y: 194.2564239501953
+  yaw: -2.912000022601129
   radius: 0.85
   stop: true
   profile: road_edge_keep
@@ -1317,8 +1317,8 @@ waypoints:
   yaw: -0.064
   radius: 2.0
   stop: false
-- x: 56.4579963684082
-  y: 2.713776111602783
+- x: 56.28871154785156
+  y: 3.111819267272949
   yaw: -0.1450000034547635
   radius: 1.3
   stop: false
