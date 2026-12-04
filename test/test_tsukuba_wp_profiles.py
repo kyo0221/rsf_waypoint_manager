@@ -39,16 +39,16 @@ def test_return_pole_gate_on_wp197_to_199_uses_poles_profile():
     assert profile_at(w, 200) == 'following'
 
 
-def test_hotel_section_wp138_to_160_keeps_road_edge():
+def test_hotel_section_wp138_to_161_keeps_road_edge():
     """ホテル周辺 (WP138-160) は走行領域が狭く, はみ出しが失格に直結するので road_edge_keep で走る.
-    朱色路側帯沿いの狭い所 (WP146-160) は追い越さずに追従する (road_edge_keep_following):
+    朱色路側帯沿いの狭い所 (WP146-161) は追い越さずに追従する (road_edge_keep_following):
     人に道をふさがれたとき, その場で向きを変え続けたり植え込みの脇へ遠回りしたりせず, 後ろで待つ"""
     w = load()
     for k in range(138, 146):
         assert profile_at(w, k) == 'road_edge_keep'
-    for k in range(146, 161):
+    for k in range(146, 162):
         assert profile_at(w, k) == 'road_edge_keep_following'
-    assert profile_at(w, 161) == 'road_edge_keep'
+    assert profile_at(w, 162) == 'road_edge_keep'
 
 
 def test_hotel_section_wp138_to_160_uses_small_radius():
