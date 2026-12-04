@@ -27,7 +27,7 @@ from rsf_waypoint_manager.guard_factor import (
     build_factor, EventHold, select_factor, speed_limit_value, to_markers, to_status, yield_specs)
 from rsf_waypoint_manager.yield_logic import (
     align_angle, backup_distance, blocked_ahead, box_shape, choose_fixed_refuge, cluster_points, exclude_cones, find_box_oncoming, find_leader, find_retreat, find_oncoming, find_refuge, follow_speed,
-    in_index_ranges, ranges_file_for, ShapeHistory,
+    ShapeHistory,
     filter_points_outside_zones, in_zones, LeaderMonitor, keep_seen_leader, load_zones, meet_ratio, narrow_on_lane, gate_just_ahead, near_stop_ahead, near_stop_point, next_waypoint_index, obstacle_layer_action, points_near, predict_track, route_lane,
     oncoming_for_machine, segment_hits_zones, should_resend_refuge, should_skip_waypoint, SKIP_RADIUS, smooth_limit, split_obstacles, stalled, moving_points, without_points, only_static, just_left_zone, static_hits, track_motion, Tracker,
     tracks_in_frame, travel_window_for, update_crossing, update_still_since, YieldStateMachine, zones_file_for)
@@ -69,7 +69,6 @@ class YieldGuard(Node):
         # 水平の広がりがこれ未満の物 (1 人の歩行者) は待避の相手にしない. 参加者は自分からよけ, 小さいロボットには付き添いの人がいる
         self.declare_parameter('oncoming_min_width', 0.55)
         self.declare_parameter('min_hits', 3)
-        self.declare_parameter('no_yield_ranges_file', '')
         self.declare_parameter('box_enabled', True)
         self.declare_parameter('box_cloud_topic', '/rsf/hokuyo_cloud2')
         self.declare_parameter('box_max_ahead', 15.0)
@@ -149,7 +148,6 @@ class YieldGuard(Node):
                                                      self.get_parameter('box_min_speed').value)))
         self.shapes = ShapeHistory(self.get_parameter('box_window').value, self.get_parameter('box_min_frames').value)
         self.raw_cloud = None
-        self._ranges_path, self._ranges = None, []
         self.machine = YieldStateMachine(
             self.get_parameter('clear_time').value, self.get_parameter('max_wait').value,
             self.get_parameter('cooldown').value, confirm_time=self.get_parameter('confirm_time').value,
@@ -372,23 +370,9 @@ class YieldGuard(Node):
         return (self.oncoming.s - self.robot_s < self.get_parameter('crossing_exit_min_dist').value
                 and just_left_zone(self.robot_xy, self.zones(), self.get_parameter('crossing_exit_window').value))
 
-    def yield_active(self):
-        return self.get_parameter('enabled').value and not (
-            self.target_index is not None and in_index_ranges(self.target_index - 1, self.no_yield_ranges()))
-
-    def no_yield_ranges(self):
-        path = ranges_file_for(self.get_parameter('waypoints_file').value, self.get_parameter('no_yield_ranges_file').value)
-        if path != self._ranges_path:
-            self._ranges_path, self._ranges = path, []
-            if path and os.path.exists(path):
-                with open(path) as f:
-                    self._ranges = [(int(a), int(b)) for a, b in (yaml.safe_load(f) or {}).get('ranges') or []]
-            self.get_logger().info(f'no yield ranges {self._ranges} from {path}')
-        return self._ranges
-
     def find_box(self, lane, robot_s, tracks, now):
         msg = self.raw_cloud
-        if not self.get_parameter('box_enabled').value or msg is None or not self.yield_active():
+        if not self.get_parameter('box_enabled').value or msg is None or not self.get_parameter('enabled').value:
             return None
         try:
             ox, oy, oyaw = self.lookup('map', msg.header.frame_id)
@@ -547,7 +531,7 @@ class YieldGuard(Node):
             self.get_logger().info('close to refuge, stopping there')
             self.goal_handle.cancel_goal_async()
         action = self.machine.step(
-            now, enabled=self.yield_active(), running=self.nav_status == 'running',
+            now, enabled=self.get_parameter('enabled').value, running=self.nav_status == 'running',
             paused=self.nav_status == 'paused', goal_done=self.goal_done,
             oncoming=oncoming_for_machine(
                 self.oncoming is not None, self.machine.state, self.robot_xy, self.zones(),

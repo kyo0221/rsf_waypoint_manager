@@ -820,19 +820,6 @@ def save_zones(path, zones):
         yaml.safe_dump({'zones': out}, f, sort_keys=False, default_flow_style=None, allow_unicode=True)
 
 
-def ranges_file_for(waypoints_file, param=''):
-    """対向の待避をしない waypoint 区間の yaml: param が空なら <name>_wp.yaml に対する <name>_no_yield_ranges.yaml"""
-    if param:
-        return param
-    if waypoints_file.endswith('_wp.yaml'):
-        return waypoints_file[:-len('_wp.yaml')] + '_no_yield_ranges.yaml'
-    return ''
-
-
-def in_index_ranges(index, ranges):
-    return index is not None and any(a <= index <= b for a, b in ranges)
-
-
 def zones_file_for(waypoints_file, param=''):
     """範囲 yaml のパス: param が空なら <name>_wp.yaml に対する <name>_no_refuge_zones.yaml"""
     if param:

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from rsf_waypoint_manager.yield_logic import (
-    box_shape, find_box_oncoming, in_index_ranges, ShapeHistory,
+    box_shape, find_box_oncoming, ShapeHistory,
     cluster_points, find_oncoming, Lane, route_lane, Track, Tracker, YieldStateMachine)
 
 
@@ -1117,10 +1117,6 @@ def test_find_box_oncoming_ignores_tall_objects():
     shapes.add(tracks[0].id, 0.0, (10, 1.5, 6, 6))
     assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
                              min_hits=3, min_ahead=2.5) is None
-
-
-def test_in_index_ranges():
-    assert in_index_ranges(74, [(74, 124)]) and not in_index_ranges(125, [(74, 124)]) and not in_index_ranges(None, [(1, 2)])
 
 
 def test_find_box_oncoming_uses_average_when_fit_fails():

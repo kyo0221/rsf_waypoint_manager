@@ -477,11 +477,13 @@ waypoints:
   yaw: 0.102
   radius: 1.3
   stop: false
+  profile: road_edge_keep_following
 - x: 331.027
   y: 198.54
   yaw: -0.056
   radius: 1.3
   stop: false
+  profile: road_edge_keep
 - x: 340.983
   y: 197.85
   yaw: 0.021
@@ -653,6 +655,7 @@ waypoints:
   yaw: -1.628
   radius: 2.0
   stop: false
+  profile: road_edge_keep_following
 - x: 485.686
   y: 26.299
   yaw: -1.645
@@ -862,7 +865,7 @@ waypoints:
   radius: 1.3
   stop: false
   no_skip: true
-  profile: road_edge_keep
+  profile: road_edge_keep_following
 - x: 447.329
   y: 45.088
   yaw: -0.12
@@ -893,13 +896,13 @@ waypoints:
   radius: 1.3
   stop: false
   no_skip: true
-  profile: road_edge_keep
 - x: 486.651
   y: 43.698
   yaw: 1.112
   radius: 1.3
   stop: false
   no_skip: true
+  profile: road_edge_keep
 - x: 487.176
   y: 53.627
   yaw: 1.474
