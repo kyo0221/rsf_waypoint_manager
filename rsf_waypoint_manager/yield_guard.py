@@ -83,6 +83,7 @@ class YieldGuard(Node):
         self.declare_parameter('box_min_frames', 3)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
+        self.declare_parameter('wait_while_aligning', True)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
         self.declare_parameter('max_wait', 20.0)
@@ -1016,6 +1017,7 @@ class YieldGuard(Node):
             self.resend_timer = self.create_timer(0.3, self.resend_once)
             return
         if self.machine.state == 'moving' and future.result().status == 4 and self.align_heading():
+            self.goal_done = self.get_parameter('wait_while_aligning').value
             return
         self.goal_done = True
 
