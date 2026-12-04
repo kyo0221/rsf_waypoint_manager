@@ -102,7 +102,7 @@ class YieldGuard(Node):
         self.declare_parameter('refuge_lateral', [0.5, 2.0])  # 0.5 からにしてレーン内の小さな寄りも使う (ポールの間など)
         self.declare_parameter('refuge_gate_clear', 2.0)  # 門の手前この距離 [m] 以内は退避点にしない (門を抜けた相手が門の中で止まる)
         self.declare_parameter('refuge_step', 0.5)
-        self.declare_parameter('stop_no_yield_before', 10.0)  # 停止点の手前と通過後のこの距離 [m] は対向の待避を始めない
+        self.declare_parameter('stop_no_yield_before', 10.0)
         self.declare_parameter('stop_no_yield_after', 5.0)
         self.declare_parameter('stop_pair_no_yield_gap', 20.0)
         self.declare_parameter('crossing_no_yield_margin', 1.0)
@@ -421,8 +421,7 @@ class YieldGuard(Node):
         for tr in cand:
             if tr.t != now:
                 continue
-            box = np.abs(xy[:, 0] - tr.x) < 0.6
-            box &= np.abs(xy[:, 1] - tr.y) < 0.6
+            box = (np.abs(xy[:, 0] - tr.x) < 0.6) & (np.abs(xy[:, 1] - tr.y) < 0.6)
             self.shapes.add(tr.id, now, box_shape(xy[box], z[box], tr.x, tr.y))
         return find_box_oncoming(
             lane, robot_s, cand, self.shapes, box_half, ahead, self.get_parameter('box_min_speed').value,
@@ -1049,17 +1048,14 @@ class YieldGuard(Node):
     def on_goal_result(self, future):
         self.goal_handle = None
         elapsed = self.get_clock().now().nanoseconds * 1e-9 - self.refuge_sent
-        if self.early_arrival:
-            self.early_arrival = False
-            self.goal_done = self.machine.state != 'moving' or not self.align_heading() or self.get_parameter('wait_while_aligning').value
-            return
-        if self.machine.state == 'moving' and should_resend_refuge(
+        arrived, self.early_arrival = self.early_arrival, False
+        if not arrived and self.machine.state == 'moving' and should_resend_refuge(
                 future.result().status, elapsed, self.refuge_retries, canceled_by_us=False):
             self.refuge_retries += 1
             self.get_logger().warn(f'refuge goal ended after {elapsed:.2f} s, resending')
             self.resend_timer = self.create_timer(0.3, self.resend_once)
             return
-        if self.machine.state == 'moving' and future.result().status == 4 and self.align_heading():
+        if self.machine.state == 'moving' and (arrived or future.result().status == 4) and self.align_heading():
             self.goal_done = self.get_parameter('wait_while_aligning').value
             return
         self.goal_done = True
