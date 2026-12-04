@@ -302,12 +302,12 @@ class ShapeHistory:
 
 def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
                       max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1,
-                      avg_min_age=0.0):
+                      avg_min_age=0.0, min_top=0.0):
     """背が低く箱形 (shapes.get が (最高点, 上が空いた低い点の数, その割合)) でこちらへ向かう最も近い track. 遠くの対向ロボットを幅に頼らず拾う"""
     best = None
     for tr in tracks:
         shape = shapes.get(tr.id)
-        if shape is None or shape[0] >= max_top or shape[1] < min_uncovered or shape[2] < min_fraction:
+        if shape is None or not min_top <= shape[0] < max_top or shape[1] < min_uncovered or shape[2] < min_fraction:
             continue
         found = find_oncoming(lane, robot_s, [tr], half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
                               min_travel)
@@ -366,9 +366,10 @@ def follow_speed(gap, standoff, time_gap, max_speed, floor=0.001):
 class YieldStateMachine:
     """idle -> pausing -> moving -> waiting -> idle. step() は実行すべき動作 ('pause', 'goto', 'resume') を返す"""
 
-    def __init__(self, clear_time, max_wait, cooldown, pause_timeout=5.0, confirm_time=0.0):
+    def __init__(self, clear_time, max_wait, cooldown, pause_timeout=5.0, confirm_time=0.0, confirm_gap=0.0):
         self.clear_time, self.max_wait = clear_time, max_wait
         self.cooldown, self.pause_timeout, self.confirm_time = cooldown, pause_timeout, confirm_time
+        self.confirm_gap = confirm_gap
         self.oncoming_since = None
         self.state = 'idle'
         self.since = 0.0
@@ -386,9 +387,12 @@ class YieldStateMachine:
         """waiting_for: 待避の原因になった物体がまだ前方 (真横を過ぎていない) にいる"""
         if oncoming or (waiting_for and self.state != 'idle'):
             self.last_oncoming = now
-        self.oncoming_since = (self.oncoming_since if self.oncoming_since is not None else now) if oncoming else None
+        if oncoming:
+            self.oncoming_since = self.oncoming_since if self.oncoming_since is not None else now
+        elif self.oncoming_since is not None and now - self.last_oncoming > self.confirm_gap:
+            self.oncoming_since = None
         if self.state == 'idle':
-            confirmed = oncoming and now - self.oncoming_since >= self.confirm_time
+            confirmed = oncoming and self.oncoming_since is not None and now - self.oncoming_since >= self.confirm_time
             if enabled and running and confirmed and now >= self.blocked_until:
                 self.enter('pausing', now)
                 return 'pause'

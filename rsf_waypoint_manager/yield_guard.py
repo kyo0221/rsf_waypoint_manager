@@ -75,6 +75,7 @@ class YieldGuard(Node):
         self.declare_parameter('box_max_ahead', 15.0)
         self.declare_parameter('box_min_ahead', 4.0)
         self.declare_parameter('box_max_top', 1.1)
+        self.declare_parameter('box_min_top', 0.6)
         self.declare_parameter('box_min_speed', 0.15)
         self.declare_parameter('box_min_travel', 0.6)
         self.declare_parameter('box_min_uncovered', 3)
@@ -88,6 +89,7 @@ class YieldGuard(Node):
         self.declare_parameter('wait_while_aligning', True)
         self.declare_parameter('clear_time', 3.0)
         self.declare_parameter('confirm_time', 0.5)
+        self.declare_parameter('confirm_gap', 0.3)
         self.declare_parameter('max_wait', 20.0)
         self.declare_parameter('cooldown', 5.0)
         # その場の探索: 前方斜め前 (前方 refuge_ahead[m] まで, 左右 refuge_lateral[m]) を refuge_step 刻み
@@ -145,7 +147,8 @@ class YieldGuard(Node):
         self._ranges_path, self._ranges = None, []
         self.machine = YieldStateMachine(
             self.get_parameter('clear_time').value, self.get_parameter('max_wait').value,
-            self.get_parameter('cooldown').value, confirm_time=self.get_parameter('confirm_time').value)
+            self.get_parameter('cooldown').value, confirm_time=self.get_parameter('confirm_time').value,
+            confirm_gap=self.get_parameter('confirm_gap').value)
         self.oncoming = None
         self.decision_lane = None
         self.target_id = None
@@ -412,7 +415,7 @@ class YieldGuard(Node):
             self.get_parameter('min_hits').value, min_ahead, now, min_travel=self.get_parameter('box_min_travel').value,
             min_uncovered=self.get_parameter('box_min_uncovered').value,
             min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value,
-            avg_min_age=self.get_parameter('box_average_age').value)
+            avg_min_age=self.get_parameter('box_average_age').value, min_top=self.get_parameter('box_min_top').value)
 
     def reset_on_odom_jump(self, now, odom):
         """odom 上のロボット位置が飛んだら (LIO のリセット等) 追跡履歴が静止物を動いて見せるので全て捨てる"""

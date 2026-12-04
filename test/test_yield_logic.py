@@ -1141,3 +1141,23 @@ def test_moving_points_and_mask():
     assert pts == [(2.0, 0.0)]
     cost = without_points(lambda x, y: 100, pts)
     assert cost(2.3, 0.0) == 0 and cost(5.0, 0.0) == 100
+
+
+def test_confirm_tolerates_short_gap():
+    from rsf_waypoint_manager.yield_logic import YieldStateMachine
+    m = YieldStateMachine(3.0, 30.0, 0.0, confirm_time=0.5, confirm_gap=0.3)
+    assert m.step(0.0, True, True, False, True, False) is None
+    assert m.step(0.2, True, True, False, False, False) is None
+    assert m.step(0.5, True, True, False, True, False) == 'pause'
+    m = YieldStateMachine(3.0, 30.0, 0.0, confirm_time=0.5, confirm_gap=0.3)
+    m.step(0.0, True, True, False, True, False)
+    m.step(0.4, True, True, False, False, False)
+    assert m.step(0.5, True, True, False, True, False) is None
+
+
+def test_find_box_oncoming_ignores_very_low_objects():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    shapes.add(tracks[0].id, 0.0, (10, 0.5, 6, 6))
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
+                             min_hits=3, min_ahead=2.5, min_top=0.6) is None
