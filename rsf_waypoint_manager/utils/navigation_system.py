@@ -10,6 +10,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
+from rsf_waypoint_manager.utils.clock_check import ClockCheck
 from rsf_waypoint_manager.utils.profile_manager import ProfileManager
 from rsf_waypoint_manager.utils.recovery_log import RecoveryLog
 from rsf_waypoint_manager.utils.waypoint_data import to_pose_stamped
@@ -62,6 +63,7 @@ class WaypointSystem:
         self.max_failures = node.declare_parameter('max_waypoint_failures', 2).value
         node.declare_parameter('start_index', 0)
         self.failures = {}
+        self.clock_check = ClockCheck(node)
         self.log = RecoveryLog(node, self, node.declare_parameter('event_log_file', '').value)
         node.create_service(Trigger, '~/start', self.on_start)
         node.create_service(Trigger, '~/start_waypoint_nav', self.on_start)
@@ -81,6 +83,10 @@ class WaypointSystem:
         elif not self.node.follow_waypoints_client.server_is_ready():
             response.success = False
             response.message = 'follow_waypoints action server not available'
+        elif self.clock_check.problem():
+            response.success = False
+            response.message = self.clock_check.problem()
+            self.node.get_logger().error(response.message)
         else:
             self.pending_start = True
             self.pending_start_index = index
