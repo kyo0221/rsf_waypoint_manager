@@ -1186,3 +1186,6 @@ def test_find_box_oncoming_vetoes_brief_tall_view():
     kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5)
     assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, **kw) is not None
     assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, peak_veto=1.4, **kw) is None
+    tracks[0].width = 0.7
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, peak_veto=1.4, wide_width=0.6, **kw) is not None
+

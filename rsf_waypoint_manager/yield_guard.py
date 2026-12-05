@@ -83,6 +83,7 @@ class YieldGuard(Node):
         self.declare_parameter('box_min_frames', 3)
         self.declare_parameter('box_average_age', 1.0)
         self.declare_parameter('box_peak_veto', 1.4)
+        self.declare_parameter('box_wide_width', 0.8)
         self.declare_parameter('box_half_width', 1.6)
         self.declare_parameter('person_max_fraction', 0.6)
         self.declare_parameter('person_min_top', 1.25)
@@ -413,7 +414,7 @@ class YieldGuard(Node):
             min_uncovered=self.get_parameter('box_min_uncovered').value,
             min_fraction=self.get_parameter('box_min_fraction').value, max_top=self.get_parameter('box_max_top').value,
             avg_min_age=self.get_parameter('box_average_age').value, min_top=self.get_parameter('box_min_top').value,
-            peak_veto=self.get_parameter('box_peak_veto').value)
+            peak_veto=self.get_parameter('box_peak_veto').value, wide_width=self.get_parameter('box_wide_width').value)
 
     def reset_on_odom_jump(self, now, odom):
         """odom 上のロボット位置が飛んだら (LIO のリセット等) 追跡履歴が静止物を動いて見せるので全て捨てる"""
