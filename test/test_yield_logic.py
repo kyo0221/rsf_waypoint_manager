@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from rsf_waypoint_manager.yield_logic import (
+    box_shape, find_box_oncoming, ShapeHistory,
     cluster_points, find_oncoming, Lane, route_lane, Track, Tracker, YieldStateMachine)
 
 
@@ -975,7 +976,7 @@ def test_yield_guard_uses_speed_ratio_and_goes_first_when_opponent_stops():
     import os
     src = open(os.path.join(os.path.dirname(__file__), '..', 'rsf_waypoint_manager', 'yield_guard.py')).read()
     assert "declare_parameter('refuge_robot_speed', 0.8)" in src
-    assert "declare_parameter('give_way_still_time', 4.0)" in src
+    assert "declare_parameter('give_way_still_time', 8.0)" in src
     assert src.count('ratio=ratio') == 2  # 固定の退避点とその場の探索の両方
     assert 'update_still_since(' in src
 
@@ -1077,3 +1078,114 @@ def test_yield_guard_rejects_refuges_just_before_a_gate():
     assert "('gate'," in body  # 固定の退避点
     assert body.count('gate_just_ahead(') >= 1 and 'usable_free' in body and "why['gate']" in body  # その場の探索
     assert "declare_parameter('refuge_gate_clear'" in src
+
+
+def box_points(top):
+    g = np.mgrid[-0.2:0.21:0.1, -0.25:0.26:0.1].reshape(2, -1).T
+    zs = np.arange(0.4, top + 1e-6, 0.1)
+    return np.repeat(g, len(zs), axis=0), np.tile(zs, len(g))
+
+
+def test_box_shape_robot_has_uncovered_low_points():
+    xy, z = box_points(0.9)
+    core, top, low, uncovered = box_shape(xy, z, 0.0, 0.0)
+    assert core > 3 and top < 1.0 and uncovered == low > 0
+
+
+def test_box_shape_person_low_points_are_covered():
+    xy, z = box_points(1.6)
+    _, _, low, uncovered = box_shape(xy, z, 0.0, 0.0)
+    assert low > 0 and uncovered == 0
+
+
+def test_find_box_oncoming_uses_shape():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    lane = straight_lane()
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5)
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is None
+    shapes.add(tracks[0].id, 0.0, (10, 0.9, 6, 6))
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is not None
+    shapes.add(tracks[0].id, 0.1, (10, 0.9, 6, 0))
+    shapes.add(tracks[0].id, 0.2, (10, 0.9, 6, 0))
+    assert find_box_oncoming(lane, 2.0, tracks, shapes, **kw) is None
+
+
+def test_find_box_oncoming_ignores_tall_objects():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    shapes.add(tracks[0].id, 0.0, (10, 1.5, 6, 6))
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
+                             min_hits=3, min_ahead=2.5) is None
+
+
+def test_find_box_oncoming_uses_average_when_fit_fails():
+    lane = straight_lane()
+    tr = Track(0, 12.0, 0.2, t=3.0, hits=20, reliable=False, trail=[(0.0, 15.0, 0.2), (3.0, 12.0, 0.2)], origin=(15.0, 0.2))
+    shapes = ShapeHistory(window=10.0, min_frames=1)
+    shapes.add(0, 3.0, (10, 0.9, 6, 6))
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5, now=3.0, min_travel=0.6)
+    assert find_box_oncoming(lane, 2.0, [tr], shapes, **kw) is None
+    assert find_box_oncoming(lane, 2.0, [tr], shapes, avg_min_age=2.0, **kw) is not None
+
+
+def test_moving_points_and_mask():
+    from rsf_waypoint_manager.yield_logic import moving_points, without_points, Track
+    walk = Track(0, 2.0, 0.0, t=0.0, history=[], trail=[], origin=(1.0, 0.0))
+    still = Track(1, 5.0, 0.0, t=0.0, history=[], trail=[], origin=(5.0, 0.0))
+    pts = moving_points([walk, still])
+    assert pts == [(2.0, 0.0)]
+    cost = without_points(lambda x, y: 100, pts)
+    assert cost(2.3, 0.0) == 0 and cost(5.0, 0.0) == 100
+
+
+def test_confirm_tolerates_short_gap():
+    from rsf_waypoint_manager.yield_logic import YieldStateMachine
+    m = YieldStateMachine(3.0, 30.0, 0.0, confirm_time=0.5, confirm_gap=0.3)
+    assert m.step(0.0, True, True, False, True, False) is None
+    assert m.step(0.2, True, True, False, False, False) is None
+    assert m.step(0.5, True, True, False, True, False) == 'pause'
+    m = YieldStateMachine(3.0, 30.0, 0.0, confirm_time=0.5, confirm_gap=0.3)
+    m.step(0.0, True, True, False, True, False)
+    m.step(0.4, True, True, False, False, False)
+    assert m.step(0.5, True, True, False, True, False) is None
+
+
+def test_find_box_oncoming_ignores_very_low_objects():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    shapes.add(tracks[0].id, 0.0, (10, 0.5, 6, 6))
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, half_width=1.2, ahead=15.0, min_speed=0.2,
+                             min_hits=3, min_ahead=2.5, min_top=0.6) is None
+
+
+def test_only_static_ignores_cells_off_the_map():
+    from types import SimpleNamespace
+    import numpy as np
+    from rsf_waypoint_manager.yield_logic import only_static
+    info = SimpleNamespace(origin=SimpleNamespace(position=SimpleNamespace(x=0.0, y=0.0)), resolution=1.0, width=3, height=3)
+    mask = np.zeros((3, 3), dtype=bool)
+    mask[1, 1] = True
+    cost = only_static(lambda x, y: 100, info, mask)
+    assert cost(1.5, 1.5) == 100 and cost(0.5, 0.5) == 0 and cost(9.0, 9.0) == 0
+
+
+def test_just_left_zone():
+    from rsf_waypoint_manager.yield_logic import just_left_zone
+    zones = [{'points': [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]}]
+    assert just_left_zone((3.0, 1.0), zones, 3.0)
+    assert not just_left_zone((1.0, 1.0), zones, 3.0)
+    assert not just_left_zone((9.0, 1.0), zones, 3.0)
+
+
+def test_find_box_oncoming_vetoes_brief_tall_view():
+    tracks = make_tracks([(14.0, 0.2, -0.4, 0.0)])
+    shapes = ShapeHistory(window=1.0, min_frames=1)
+    for t, top in ((0.0, 0.6), (0.1, 0.6), (0.2, 1.5)):
+        shapes.add(tracks[0].id, t, (10, top, 6, 6))
+    kw = dict(half_width=1.2, ahead=15.0, min_speed=0.2, min_hits=3, min_ahead=2.5)
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, **kw) is not None
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, peak_veto=1.4, **kw) is None
+    tracks[0].width = 0.7
+    assert find_box_oncoming(straight_lane(), 2.0, tracks, shapes, peak_veto=1.4, wide_width=0.6, **kw) is not None
+

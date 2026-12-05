@@ -258,6 +258,87 @@ def find_oncoming(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits,
     return best
 
 
+def box_shape(xy, z, cx, cy, radius=0.6, core=0.45, low=(0.35, 0.95), high=1.15, cover=0.2):
+    """(核の点数, 核の最高点, 低い点の数, 真上に高い点が無い低い点の数). 箱形のロボットは低い点の上が空き, 人は脚の上に胴がある"""
+    d = np.hypot(xy[:, 0] - cx, xy[:, 1] - cy)
+    near = d < radius
+    n_core = int((d < core).sum())
+    top = float(z[d < core].max()) if n_core else 0.0
+    pz, pxy = z[near], xy[near]
+    lo, hi = (pz > low[0]) & (pz < low[1]), pz > high
+    n = int(lo.sum())
+    if not n or not hi.any():
+        return n_core, top, n, n
+    dm = np.hypot(pxy[lo, None, 0] - pxy[None, hi, 0], pxy[lo, None, 1] - pxy[None, hi, 1]).min(axis=1)
+    return n_core, top, n, int((dm > cover).sum())
+
+
+class ShapeHistory:
+    """track ごとの形を window[s] の中央値で持つ: (最高点, 上が空いた低い点の数, その割合, 最高点の最大)"""
+
+    def __init__(self, window=1.0, min_frames=3, min_core=3):
+        self.window, self.min_frames, self.min_core = window, min_frames, min_core
+        self.hist = {}
+
+    def add(self, tid, t, shape):
+        if shape[0] >= self.min_core:
+            self.hist.setdefault(tid, []).append((t, shape[1], shape[2], shape[3]))
+
+    def prune(self, now):
+        for tid in list(self.hist):
+            h = [x for x in self.hist[tid] if x[0] >= now - self.window]
+            if h:
+                self.hist[tid] = h
+            else:
+                del self.hist[tid]
+
+    def get(self, tid):
+        h = self.hist.get(tid)
+        if not h or len(h) < self.min_frames:
+            return None
+        return (float(np.median([x[1] for x in h])), float(np.median([x[3] for x in h])),
+                float(np.median([x[3] / max(x[2], 1) for x in h])), float(max(x[1] for x in h)))
+
+
+def find_box_oncoming(lane, robot_s, tracks, shapes, half_width, ahead, min_speed, min_hits, min_ahead=0.0, now=None,
+                      max_stale=0.3, min_travel=0.0, min_uncovered=3, min_fraction=0.7, max_top=1.1,
+                      avg_min_age=0.0, min_top=0.0, peak_veto=float('inf'), wide_width=float('inf')):
+    """背が低く箱形 (shapes.get が (最高点, 上が空いた低い点の数, その割合)) でこちらへ向かう最も近い track. 遠くの対向ロボットを幅に頼らず拾う"""
+    best = None
+    for tr in tracks:
+        shape = shapes.get(tr.id)
+        if shape is None or not min_top <= shape[0] < max_top or shape[1] < min_uncovered or shape[2] < min_fraction or \
+                (shape[3] >= peak_veto and (tr.width is None or tr.width < wide_width)):
+            continue
+        found = find_oncoming(lane, robot_s, [tr], half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
+                              min_travel)
+        if found is None and not tr.reliable and avg_min_age > 0.0:
+            found = approaching_on_average(lane, robot_s, tr, half_width, ahead, min_speed, min_hits, min_ahead, now,
+                                           max_stale, min_travel, avg_min_age)
+        if found is not None and (best is None or found.s < best.s):
+            best = found
+    return best
+
+
+def approaching_on_average(lane, robot_s, tr, half_width, ahead, min_speed, min_hits, min_ahead, now, max_stale,
+                           min_travel, min_age):
+    """速度の当てはめが崩れた track でも, trail の始点から min_age[s] 以上の平均でこちらへ近づいていれば返す"""
+    if tr.hits < min_hits or not tr.trail or tr.origin is None or (now is not None and now - tr.t > max_stale):
+        return None
+    age = tr.t - tr.trail[0][0]
+    if age < min_age:
+        return None
+    s, lateral = lane.project(tr.x, tr.y)
+    if not max(min_ahead, 0.0) < s - robot_s <= ahead or abs(lateral) > half_width:
+        return None
+    h = lane.heading(s)
+    travel = -((tr.x - tr.origin[0]) * math.cos(h) + (tr.y - tr.origin[1]) * math.sin(h))
+    if travel < min_travel or travel / age < min_speed:
+        return None
+    tr.s = s
+    return tr
+
+
 def find_leader(lane, robot_s, tracks, half_width, ahead, min_speed, min_hits, now=None, max_stale=0.3,
                 min_travel=0.0, max_speed=float('inf')):
     """lane 上で前方 ahead[m], 横 half_width 以内を同じ向きに min_speed 以上で進む最も近い track (追従相手)"""
@@ -286,9 +367,10 @@ def follow_speed(gap, standoff, time_gap, max_speed, floor=0.001):
 class YieldStateMachine:
     """idle -> pausing -> moving -> waiting -> idle. step() は実行すべき動作 ('pause', 'goto', 'resume') を返す"""
 
-    def __init__(self, clear_time, max_wait, cooldown, pause_timeout=5.0, confirm_time=0.0):
+    def __init__(self, clear_time, max_wait, cooldown, pause_timeout=5.0, confirm_time=0.0, confirm_gap=0.0):
         self.clear_time, self.max_wait = clear_time, max_wait
         self.cooldown, self.pause_timeout, self.confirm_time = cooldown, pause_timeout, confirm_time
+        self.confirm_gap = confirm_gap
         self.oncoming_since = None
         self.state = 'idle'
         self.since = 0.0
@@ -306,9 +388,12 @@ class YieldStateMachine:
         """waiting_for: 待避の原因になった物体がまだ前方 (真横を過ぎていない) にいる"""
         if oncoming or (waiting_for and self.state != 'idle'):
             self.last_oncoming = now
-        self.oncoming_since = (self.oncoming_since if self.oncoming_since is not None else now) if oncoming else None
+        if oncoming:
+            self.oncoming_since = self.oncoming_since if self.oncoming_since is not None else now
+        elif self.oncoming_since is not None and now - self.last_oncoming > self.confirm_gap:
+            self.oncoming_since = None
         if self.state == 'idle':
-            confirmed = oncoming and now - self.oncoming_since >= self.confirm_time
+            confirmed = oncoming and self.oncoming_since is not None and now - self.oncoming_since >= self.confirm_time
             if enabled and running and confirmed and now >= self.blocked_until:
                 self.enter('pausing', now)
                 return 'pause'
@@ -437,6 +522,34 @@ def narrow_on_lane(lane, s0, s1, robot_l, cost, span=1.2, min_free=0.8, step=0.2
         if (hi - lo + 1) * lat_step < min_free:
             return True
     return False
+
+
+def moving_points(tracks, min_travel=0.5, min_speed=0.3):
+    """歩いている track の位置 [(x, y)]: trail の始点から min_travel[m] 以上動いたか, 速度が min_speed[m/s] 以上"""
+    return [(tr.x, tr.y) for tr in tracks
+            if (tr.origin is not None and math.hypot(tr.x - tr.origin[0], tr.y - tr.origin[1]) >= min_travel)
+            or (tr.reliable and math.hypot(tr.vx, tr.vy) >= min_speed)]
+
+
+def without_points(cost, points, radius=0.6):
+    """points の radius[m] 以内を空き (0) とみなす cost"""
+    def masked(x, y):
+        for px, py in points:
+            if (x - px) ** 2 + (y - py) ** 2 <= radius * radius:
+                return 0
+        return cost(x, y)
+    return masked
+
+
+def only_static(cost, info, mask):
+    """静的マスク (地図の占有を広げたもの) の外を空き (0) とみなす cost. 人などの地図に無い物体で門と判定しない"""
+    def masked(x, y):
+        i = int(math.floor((x - info.origin.position.x) / info.resolution))
+        j = int(math.floor((y - info.origin.position.y) / info.resolution))
+        if 0 <= i < info.width and 0 <= j < info.height and mask[j, i]:
+            return cost(x, y)
+        return 0
+    return masked
 
 
 def gate_just_ahead(lane, s, robot_l, cost, clear=2.0):
@@ -663,6 +776,11 @@ def update_crossing(crossing, p, zones, margin):
     if in_zones(p, zones):
         return True
     return crossing and any(distance_to_polygon(p, z['points']) <= margin for z in zones)
+
+
+def just_left_zone(p, zones, window):
+    """範囲 (横断歩道など) の外で, 範囲から window[m] 以内にいる"""
+    return p is not None and not in_zones(p, zones) and any(distance_to_polygon(p, z['points']) <= window for z in zones)
 
 
 def segment_hits_zones(a, b, zones, step=0.1, allow_exit=False):

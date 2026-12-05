@@ -39,16 +39,12 @@ def test_return_pole_gate_on_wp197_to_199_uses_poles_profile():
     assert profile_at(w, 200) == 'following'
 
 
-def test_hotel_section_wp138_to_160_keeps_road_edge():
-    """ホテル周辺 (WP138-160) は走行領域が狭く, はみ出しが失格に直結するので road_edge_keep で走る.
-    朱色路側帯沿いの狭い所 (WP146-160) は追い越さずに追従する (road_edge_keep_following):
-    人に道をふさがれたとき, その場で向きを変え続けたり植え込みの脇へ遠回りしたりせず, 後ろで待つ"""
+def test_wp125_to_167_follows_without_yield():
+    """WP125-167 は対向の待避をせず, 追い越さずに前を追従する (road_edge_keep_following). WP168 から待避ありに戻る"""
     w = load()
-    for k in range(138, 146):
-        assert profile_at(w, k) == 'road_edge_keep'
-    for k in range(146, 161):
+    for k in range(125, 168):
         assert profile_at(w, k) == 'road_edge_keep_following'
-    assert profile_at(w, 161) == 'road_edge_keep'
+    assert profile_at(w, 168) == 'road_edge_keep'
 
 
 def test_hotel_section_wp138_to_160_uses_small_radius():
@@ -87,12 +83,13 @@ def test_waypoints_keep_clear_of_roadside_zones():
 
 def test_signal_crosswalks_use_wide_road_and_road_edge_keep_after():
     """信号の横断歩道 (往路 WP88->89, 復路 WP202->203) は道幅があるので global の障害物層を戻し (wide_road),
-    正面から来て止まった相手を経路ごと避ける. 渡った後は waypoint を減らす前 (c6cc785) と同じ road_edge_keep"""
+    正面から来て止まった相手を経路ごと避ける. WP90->91 は待避しない (road_edge_keep_following). 渡った後は waypoint を減らす前 (c6cc785) と同じ road_edge_keep"""
     w = load()
     assert profile_at(w, 88) == 'following'  # 信号待ちの列までは追従
     assert profile_at(w, 89) == 'wide_road'
-    for k in (90, 91, 92):
+    for k in (90, 92):
         assert profile_at(w, k) == 'road_edge_keep'
+    assert profile_at(w, 91) == 'road_edge_keep_following'
     assert profile_at(w, 201) == 'following'
     assert profile_at(w, 202) == 'road_edge_keep'
     assert profile_at(w, 203) == 'wide_road'
